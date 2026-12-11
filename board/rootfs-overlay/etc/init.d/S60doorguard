@@ -128,12 +128,18 @@ ota_swap() {
     sleep 2                                   # 收包完成判定:2s 大小不变
     s2=$(stat -c %s "$STAGED" 2>/dev/null) || return 0
     [ "$s1" = "$s2" ] || return 0
-    if [ -f "$STAGED_SHA" ]; then             # 二次复核(应用侧已验过一次)
-        if ! (cd "$STATE" && sha256sum -c ota_staged.bin.sha256 >/dev/null 2>&1); then
-            log "OTA sha 复核失败,丢弃"
-            rm -f "$STAGED" "$STAGED_SHA" "$STAGED_VER"
-            return 0
-        fi
+    # sha 清单缺失必须丢弃:scp 中断会留下"大小已稳定"的截断包,无 sha 时
+    # 旧实现直接装进非活动槽(2026-12-11 板上实证:A/B 双槽都被截断包覆盖,
+    # 主循环卡死)。sha 由 dg-deploy 在整包传完后才写,缺它即视为未完成。
+    if [ ! -f "$STAGED_SHA" ]; then
+        log "OTA 暂存缺 sha256(传输未完成),丢弃"
+        rm -f "$STAGED" "$STAGED_VER"
+        return 0
+    fi
+    if ! (cd "$STATE" && sha256sum -c ota_staged.bin.sha256 >/dev/null 2>&1); then
+        log "OTA sha 复核失败,丢弃"
+        rm -f "$STAGED" "$STAGED_SHA" "$STAGED_VER"
+        return 0
     fi
     tgt=$(slot_other)
     cp -f "$STAGED" "$tgt" && chmod +x "$tgt" || { log "OTA 安装失败(拷贝)"; return 1; }

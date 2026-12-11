@@ -84,6 +84,8 @@
 
 ## 更新日志（L2/L3 记账，append-only）
 
+- 2026-12-11 L2 OTA A/B 装槽安全洞:`ota_swap` 旧逻辑在缺 `.sha256` 时仍安装,scp 中断的截断包可覆盖非活动槽(本次 A/B 双槽均中招,主循环卡死);改为**缺 sha256 即丢弃**(bin→sha256→ver 三步齐全才消费),哑包实测丢弃+槽位不动;DEV_HANDBOOK §7.4 增「暂存清单铁律」。手工推板/OTA 发版验收以本节为准
+
 - 2026-12-11 L2 WiFi 配网管理特性收尾:新事件 `EV_WIFI_SCAN_DONE`(NET 0x000D,只通知 ok/count)+ UI_EVT_WIFI_SCAN + WS `wifi_scan` 轻通知;web 4 端点 `GET /api/wifi`、`POST /api/wifi/scan|join`、`DELETE /api/wifi/networks?ssid=`;新模块 `services/wifi`(常驻 worker+队列,运行时零线程创建);凭据存储 `/userdata/doorguard/wifi_networks.json`(600/上限 8,唯一事实源,supplicant conf 仅兜底);设备端 page_wifi(注册表 UI 17、ctest 56 已同步)。验收修复 3 处:push_store 持锁自锁死(web 被看门狗判死)、select_network 不回退(join 坏 AP 永久断网)、删除不存在 ssid 由 202 改回契约 404(入队前同步预检);另修 test_mqtt 断网 offline 断言缺 br_pump 的假红。spec-network 增 §6 并修正「WiFi 暂不可用」前提/WS 六类;DEV_HANDBOOK 技术栈 WiFi 行+§8 驱动行销账+§7.2 存储两行
 
 - 2026-11-18 L3 工作流重构+二轮审计收口：P-A 三代理审计抓出 11-14 漏网漂移并全部销账（sdk-guide 横幅、DEV_HANDBOOK 技术栈行/流转勘误+§7 新增剧本路由与 doc-authority 纪律、architecture liveness/EV_ENROLL_DONE、PROJECT_PLAN auth_provider/chrony/指纹 IC 实况/SSOT 让位 AUTHORITY、spec-auth device_config、spec-ui §4 目录树、net README、README 死指针）；灭绝词 retire liveness(裸词)+EV_ENROLL_DONE；历史区白名单补 5 项；路由表新增「本地层指针」行。

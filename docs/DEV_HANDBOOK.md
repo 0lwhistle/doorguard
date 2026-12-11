@@ -353,6 +353,10 @@ RK_UPDATE=y ./build.sh firmware # 打包 update.img
   板日志 `[OTA-UPD] 发现新版本→立即下载→暂存就绪` → `readlink /root/door-guard`
   换槽且 sha256 与产物一致 → `doorguard/ota/state` 终态 staged;升级后重收
   retained 公告应「不比当前新,忽略」(无升级循环)。
+- **暂存清单铁律(2026-12-11)**:`ota_watch` 只消费**同时带 `.sha256` 清单**的
+  `ota_staged.bin`;scp 中断留下的截断包缺清单即丢弃。旧实现在无 sha 时也直接
+  装槽,曾把 A/B 双槽先后覆盖成残包(主循环卡死、需整机重启清 ISP)。手工推板
+  必须 bin → `.sha256` → `.ver` 三步齐全。
 - **回滚演练注意**:发坏包测回滚时,**公告被消费后立即清 retain**
   (`mosquitto_pub -r -n -t doorguard/ota/version`)——否则 FAILED 后重启的进程
   重收 retained 坏公告会反复下载形成循环。
