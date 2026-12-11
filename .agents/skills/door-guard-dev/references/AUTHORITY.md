@@ -101,3 +101,5 @@
 - 2026-12-12 L2 网络族往返/UI 归位/i18n 清理:`net_cfg_exclusive_plan` 纯函数(wifi 分支补 `enable_network all`+`reconnect`,修复有线→无线不自动连接;eth 分支不变)+ 扫描等待 `wpa_state` 离开 SCANNING + WiFi 设置入口迁入 net_set 并按族显隐/设备管理移除 + `dg_popup_detail` 承载长说明 + i18n 去省略号/括号(源键 276=zh 276=en 276);测试增 test_net_info N8/test_wifi W4,ctest 56/56,verify exit=0
 
 - 2026-12-12 独立验收复验修复(L2):`dg_popup_detail` 补取消按钮、web auto 族加载 WiFi 数据、`status_is_scanning` 行首锚定、mqtt `topic_full` 有界拼接清零干净构建告警、test_vision_mode 心跳时序 flake 修复;证据=干净构建 WARNING_COUNT=0,ctest 56/56 连跑 3 次,test_vision_mode --repeat until-fail:20 全过
+
+- 2026-12-12 独立验收闭环(第三轮 PASS):`test_widgets` 详情弹窗改独立作用域,修复干净测试构建编译失败(ops/mask/card 重复定义);测试构建告警清零(llabs/memmem 声明、未用函数、沙箱命令缓冲)。证据=全新目录测试构建 WARNING=0 + ctest 56/56×3 + vision x20 + 应用 dg-build -c WARNING=0,HEAD 47416a4 两端同步;板子 192.168.2.50 离线,真机项待补
