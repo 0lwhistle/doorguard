@@ -37,10 +37,11 @@
 | UI 页面 17 | awk '/navigator_register\(&ops\)/{n++} END{print n+0}' door-guard/ui/presenters/*.c | 17 | 2026-12-12（+wifi_set） |
 | DG_FEATURE_MAX=2048 | grep "define DG_FEATURE_MAX" door-guard/proto/types.h | 2048 | 2026-11-14 |
 | face.face_dup_threshold 默认 0.50 | grep "dup_threshold" door-guard/services/config/cfg.c | 0.50 | 2026-11-14 |
-| web_stream 10fps | grep "define STREAM_FPS" door-guard/services/web/web_stream.c \| tr -s " " | STREAM_FPS 10 | 2026-11-14 |
+| ws sink 10fps | grep "define WS_FPS" door-guard/services/stream/ws_jpeg_sink.c \| tr -s " " | WS_FPS 10 | 2026-12-12(P1 重构迁名,原 STREAM_FPS@web_stream.c 销账) |
 | DOORGUARD_IP 缺省 .50 | grep "DOORGUARD_IP:-" env/env.sh | 192.168.2.50 | 2026-12-11 |
 
 ## 灭绝词汇表（现行声明命中即漂移报警；历史区命中属预期，人工判断）
+- STREAM_FPS（2026-12-12 retire：P1 统一推流层重构迁名 WS_FPS@ws_jpeg_sink.c,web_stream.c 降为门面）
 - EV_ENROLL_DONE（2026-11-18 retire：2026-11-18:events.h 无此事件(活契约=EV_ENROLL_RESULT),architecture.md 事件命名示例误引已销账）
 - liveness（2026-11-18 retire：2026-11-18:裸词补录——architecture.md:14/:93 把已删服务当现行(cf9ca5c 删,灭绝词只录了 liveness_service 漏网);现行提法=活体=识别路径反欺骗模型 face_antispoof）
 
