@@ -65,7 +65,7 @@ static void corrupt_payload_byte(const char *path, size_t idx)
 int main(void)
 {
     snprintf(s_dir, sizeof(s_dir), "/tmp/dg_pkg_%d", (int)getpid());
-    char cmd[256];
+    char cmd[384];
     snprintf(cmd, sizeof(cmd), "mkdir -p %s", s_dir);
     DG_CHECK(system(cmd) >= 0);
     snprintf(s_pkg, sizeof(s_pkg), "%s/test.ota", s_dir);
