@@ -68,8 +68,7 @@ static struct {
     gpointer (*media_get_element)(gpointer media);
     gpointer (*auth_new)(void);
     gpointer (*auth_make_basic)(const gchar *user, const gchar *pass);
-    void (*auth_add_scope)(gpointer auth, gpointer scope);
-    gpointer (*scope_new)(gpointer basic, gpointer token);
+    void (*auth_add_basic)(gpointer auth, gpointer basic, gpointer token);
     gpointer (*token_new)(const gchar *first_prop, ...);
     void (*server_set_auth)(gpointer server, gpointer auth);
     void (*client_close)(gpointer client);
@@ -219,8 +218,7 @@ static bool load_rtspserver(void)
     SYM(media_get_element, "gst_rtsp_media_get_element");
     SYM(auth_new, "gst_rtsp_auth_new");
     SYM(auth_make_basic, "gst_rtsp_auth_make_basic");
-    SYM(auth_add_scope, "gst_rtsp_auth_add_scope");
-    SYM(scope_new, "gst_rtsp_scope_new");
+    SYM(auth_add_basic, "gst_rtsp_auth_add_basic");
     SYM(token_new, "gst_rtsp_token_new");
     SYM(server_set_auth, "gst_rtsp_server_set_auth");
     SYM(client_close, "gst_rtsp_client_close");
@@ -345,15 +343,15 @@ static int build_factory(const dg_cfg_t *cfg)
 }
 
 /* basic 鉴权装配(fail-closed 已由 start_checks 保证口令非空)。
- * token/scope 随 server 持引用,进程级一次性,不显式 unref(同官方 test-auth) */
+ * 走 auth_add_basic 直连(板上 1.22 实测无 scope 类符号);token 随 auth
+ * 持引用,进程级一次性,不显式 unref(同官方 test-auth) */
 static int build_auth(const dg_cfg_t *cfg)
 {
     s_auth = s_fn.auth_new();
     gpointer basic = s_fn.auth_make_basic(RTSP_USER, cfg->rtsp_password);
     gpointer token = s_fn.token_new("media-factory-access", G_TYPE_BOOLEAN,
                                     TRUE, NULL);
-    gpointer scope = s_fn.scope_new(basic, token);
-    s_fn.auth_add_scope(s_auth, scope);
+    s_fn.auth_add_basic(s_auth, basic, token);
     s_fn.server_set_auth(s_server, s_auth);
     g_free(basic);
     return DG_OK;
