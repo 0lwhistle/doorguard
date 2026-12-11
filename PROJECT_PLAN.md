@@ -80,7 +80,9 @@ IMX415 ─MIPI→ RKISP(rkaiq 3A)→ NV12 帧
    ├─③ 反欺骗模型 face_antispoof(MiniFASNet×2)在 vision 识别管线内逐帧出分,
    │      疑似假体 → FSM 多模态二次验证
    └─④ 远程预览已实装 = web_stream WS 二进制 JPEG 快照流(10fps 订阅驱动);
-          RTSP 暂缓(architecture-v2-proposal §10-3 决议)
+          RTSP 重启实施(2026-12-11 拍板推翻 §10-3「暂缓」:统一推流层
+          services/stream + WS/RTSP 双 sink,RTSP=appsrc→mpph264enc→rtspserver
+          :8554,20fps@720p,dlopen 缺库降级;实施中)
 比对/活体结果 → access_service → GPIO 继电器开锁 + SQLite 日志
 事件总线 → LVGL UI 刷新(预览叠加框、结果、动作提示)
 ```
@@ -138,7 +140,9 @@ door-guard/
   rockit MPI(`external/samples`,见 `sample_demo_vi_venc.c` 等)或裸 V4L2。
 - 画质调优:`rkaiq_tool_server` + PC 端 IQ Tool 在线调曝光/色彩/降噪,导出 IQ xml 随固件发布。
 - **远程预览(已实装)**:web_stream WS 二进制 JPEG 快照流(10fps 订阅驱动,见 services/web);
-  RTSP 暂缓(architecture-v2-proposal §10-3 决议)。上屏预览走 modules/camera→LVGL DRM(§4.1),
+  RTSP 于 2026-12-11 拍板重启(推翻 architecture-v2 §10-3「暂缓」——前提已消失:固件线
+  519140633+ffeabf425 下版原生带 rtspserver),归统一推流层 services/stream 双 sink,
+  详见该模块 README。上屏预览走 modules/camera→LVGL DRM(§4.1),
   远程预览与其共享 camera 取流源。
 
 ### 4.3 人脸识别:自组 rknn 方案(主线,2026-09-21 切换;ROCKIVA 备选)

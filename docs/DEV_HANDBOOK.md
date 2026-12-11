@@ -11,7 +11,7 @@
 - **目标**:RK3576 人脸识别门禁(LVGL 界面 + 自组 rknn 人脸识别 + 活体检测(反欺骗模型) + 预留指纹/IC 卡)
 - **硬件**:KickPi K7(RK3576,6T NPU)+ 5 寸 MIPI 屏 F050008M01(720×1280,触摸 IC 随屏组装为 FocalTech/GT9xx)+ 官方 IMX415 摄像头
 - **系统**:Buildroot 无桌面 Linux(内核 6.1,vendor 分支),LVGL 直跑 DRM,无 X11/Wayland
-- **技术栈已定**:UI=LVGL;取流=自写 rkaiq 3A + V4L2(MMAP)→NV12 环形缓冲,上屏=RGA→DRM(不经 RKADK,官方应用层方案未采用,见 `sdk-guide/README.md` 顶部横幅);远程推流=web_stream WS 二进制 JPEG 快照(RTSP 暂缓);**人脸=自组 rknn(RetinaFace 检测 + ArcFace 识别,rknn-toolkit2 转换,2026-09-21 起为主线)**(ROCKIVA 备选,本版 SDK 缺 rk3576 人脸模型);数据库=SQLite;联网=以太网(主)
+- **技术栈已定**:UI=LVGL;取流=自写 rkaiq 3A + V4L2(MMAP)→NV12 环形缓冲,上屏=RGA→DRM(不经 RKADK,官方应用层方案未采用,见 `sdk-guide/README.md` 顶部横幅);远程推流=统一推流层(services/stream,2026-12-11 拍板):WS 二进制 JPEG 快照(10fps,网页)+RTSP H264(:8554,20fps@720p,dlopen 缺库降级);**人脸=自组 rknn(RetinaFace 检测 + ArcFace 识别,rknn-toolkit2 转换,2026-09-21 起为主线)**(ROCKIVA 备选,本版 SDK 缺 rk3576 人脸模型);数据库=SQLite;联网=以太网(主)
 
 ---
 
