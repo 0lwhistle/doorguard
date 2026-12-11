@@ -34,8 +34,9 @@ services/stream/
   点号模型(1.22 check_factory 要求,连字符布尔 token 实测 401)
 - **安全残余(12-12 审查 S1 记档)**:RTSP 面无按 IP 限速/锁定/失败审计——
   rtspserver 不暴露该钩子,与 web 面 5 次/60s 先例不对齐是有意取舍(LAN 威胁
-  模型+默认关+fail-closed 口令兜底);**部署指引:口令用 ≥12 字符随机串**。
-  哑连接软顶 8 只防 fd 耗尽,不承诺抗 LAN DoS
+  模型+fail-closed 口令兜底;默认开=12-12 拍板,性能实测 +16% 单核);
+  **部署指引:口令用 ≥12 字符随机串**。哑连接软顶 8 只防 fd 耗尽,不承诺抗
+  LAN DoS
 - **加载边界(M2)**:libgstrtspserver dlsym 18 符号,库缺席→UNSUPPORTED 降级,
   应用照常加载;核心 gst+gstapp 直链(v4 rootfs 现役)
 - **S3 计数**:camera 锁存改 atomic 计数,latest_dmabuf 变纯读取;dg_preview

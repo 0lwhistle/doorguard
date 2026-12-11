@@ -12,9 +12,9 @@
  * =客户端有无(首客户端 media-constructed、末客户端 unprepared),天然映射
  * 「无人停推」:on_viewers 配对 camera_dmabuf_request,订阅归零旋转即停。
  *
- * 安全基线(12-11 拍板):rtsp.enabled 默认 0;鉴权 fail-closed(口令未配=
- * 拒绝起听);客户端上限 2(server client-connected 强制 close 超编连接);
- * basic 鉴权用户名恒 admin。实验门 DG_RTSP_E2 退役,行为由配置键驱动。
+ * 安全基线(12-11 拍板+12-12 修订):rtsp.enabled 默认 1(性能实测影响小);
+ * 鉴权 fail-closed(口令未配=拒绝起听);观看会话上限 2+裸连接软顶 8;
+ * digest 鉴权用户名恒 admin。实验门 DG_RTSP_E2 退役,行为由配置键驱动。
  */
 #define _GNU_SOURCE
 #include "rtsp_sink.h"
@@ -338,7 +338,8 @@ static const dg_cfg_t *start_checks(void)
         return NULL;
     }
     if (!cfg->rtsp_password[0]) {
-        DG_LOGW(TAG, "已启用但口令未配,fail-closed 拒绝起听(拍板基线)");
+        /* 默认开(12-12 拍板)后这是出箱常态:降 INFO,文案给配置指引 */
+        DG_LOGI(TAG, "口令未配,RTSP 未开放(fail-closed;写 rtsp.password 后重启即起听)");
         return NULL;
     }
     return cfg;

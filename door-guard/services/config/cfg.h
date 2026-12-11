@@ -76,11 +76,12 @@ typedef struct {
                                     (等比缩放;板上竖屏 720×1280 → 360×640) */
     int  video_quality;        /**< JPEG 编码质量 10~95,默认 70(质量/带宽权衡) */
     /* RTSP 推流(json-only;services/stream/rtsp_sink,2026-12-11 翻案重启) */
-    int  rtsp_enabled;         /**< 0/1:RTSP 网络推流总开关,默认 0(安全基线
-                                    拍板:默认关+鉴权强制;开启但口令未配=
-                                    拒绝起听 fail-closed)。另有 dlopen 缺库
-                                    降级:rootfs 无 libgstrtspserver 时本键
-                                    置 1 也仅记 WARN 不起听 */
+    int  rtsp_enabled;         /**< 0/1:RTSP 网络推流总开关,默认 1(2026-12-12
+                                    用户拍板:性能实测影响小改默认开;原 12-11
+                                    安全基线为默认关)。fail-closed 独立生效:
+                                    口令未配=拒绝起听,出箱不裸奔。另有 dlopen
+                                    缺库降级:rootfs 无 libgstrtspserver 时
+                                    仅记日志不起听 */
     int  rtsp_port;            /**< RTSP 监听端口,1024~65535,默认 8554;
                                     与 web_port 冲突时自动错位(见 snapshot
                                     重建后的冲突修正) */

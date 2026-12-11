@@ -81,8 +81,8 @@ IMX415 ─MIPI→ RKISP(rkaiq 3A)→ NV12 帧
    │      疑似假体 → FSM 多模态二次验证
    └─④ 远程预览已实装 = 统一推流层(services/stream)双 sink:WS 二进制 JPEG
           快照流(10fps,订阅驱动,网页端)+ RTSP H264(appsrc→mpph264enc→
-          rtspserver :8554,20fps@720p,鉴权 fail-closed 默认关,dlopen 缺库
-          降级;2026-12-12 板上验收通过)
+          rtspserver :8554,20fps@720p,digest 鉴权 fail-closed,dlopen 缺库
+          降级;默认开=2026-12-12 拍板,性能实测 +16% 单核;板上验收通过)
 比对/活体结果 → access_service → GPIO 继电器开锁 + SQLite 日志
 事件总线 → LVGL UI 刷新(预览叠加框、结果、动作提示)
 ```

@@ -271,7 +271,8 @@ static void defaults_apply(dg_cfg_t *c)
     c->video_enabled = 1;    /* 2026-10-14 用户拍板默认开(token 门禁+局域网) */
     c->video_max_side = 640;
     c->video_quality = 70;
-    c->rtsp_enabled = 0;     /* 2026-12-11 安全基线拍板:默认关 */
+    c->rtsp_enabled = 1;     /* 2026-12-12 用户拍板改默认开(实测增量仅 +16% 单核);
+                                fail-closed 独立生效:口令空仍拒绝起听,出箱不裸奔 */
     c->rtsp_port = 8554;
     c->rtsp_password[0] = '\0';          /* 空 = fail-closed 拒绝起听 */
     c->rtsp_bitrate_kbps = 4096;

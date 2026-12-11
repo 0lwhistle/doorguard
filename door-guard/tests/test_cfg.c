@@ -186,12 +186,12 @@ static void test_rtsp_keys(void)
 {
     printf("[C5] rtsp keys: defaults / clamps / port conflict\n");
 
-    /* 无键:全默认(enabled=0 安全基线拍板) */
+    /* 无键:全默认(enabled=1,2026-12-12 拍板改默认开;口令空仍 fail-closed) */
     setup(1);
     DG_CHECK(write_file(s_def, "{ \"network\": { \"web_port\": 80 } }") == 0);
     DG_CHECK(write_file(s_cur, "{}") == 0);
     DG_CHECK(cfg_load(s_def, s_cur) == DG_OK);
-    DG_CHECK(cfg_get()->rtsp_enabled == 0);
+    DG_CHECK(cfg_get()->rtsp_enabled == 1);
     DG_CHECK(cfg_get()->rtsp_port == 8554);
     DG_CHECK(cfg_get()->rtsp_password[0] == '\0');
     DG_CHECK(cfg_get()->rtsp_bitrate_kbps == 4096);
