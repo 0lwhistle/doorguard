@@ -185,8 +185,8 @@ static void t_dup_scan(void)
     /* 目标口自持 → 幂等重放放行 */
     DG_CHECK(net_cfg_dup_scan(names, ips, 3, "wlan0", "192.168.2.50") ==
              DG_ERR_NOT_FOUND);
-    /* 无占用 → 放行 */
-    DG_CHECK(net_cfg_dup_scan(names, ips, 3, "eth1", "192.168.2.50") ==
+    /* 无占用 → 放行(查一个候选里没人持有的 IP;原用例误用 wlan0 持有的 .50) */
+    DG_CHECK(net_cfg_dup_scan(names, ips, 3, "eth1", "192.168.2.200") ==
              DG_ERR_NOT_FOUND);
     /* 空表 → 无占用 */
     DG_CHECK(net_cfg_dup_scan(names, ips, 0, "wlan0", "192.168.2.50") ==
