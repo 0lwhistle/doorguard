@@ -22,7 +22,7 @@ static void t_scan_parse(void)
         "bb:bb\t2412\t-55\t[WPA2-PSK-CCMP][ESS]\t150717\ttail\n"
         "cc:cc\t5180\t-30\t[ESS]\tOPENNET\n"
         "dd:dd\t2412\t-66\t[WEP]\tOLDWEP\n"
-        "ee:ee\t2412\t-70\t[WPA2-PSK-CCMP][ESS]\t(hidden)\n"
+        "ee:ee\t2412\t-70\t[WPA2-PSK-CCMP][ESS]\t\n"
         "ff:ff\t5180\t-45\t[WPA2-EAP-CCMP]\tCORP\n";
     parse_scan_results(raw);
     n = s_scan_n;

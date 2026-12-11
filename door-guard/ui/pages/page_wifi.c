@@ -81,7 +81,7 @@ static void rebuild_scan_list(void)
     int n = wifi_service_scan_count();
     if (n == 0) {
         lv_obj_t *empty = lv_label_create(s_scan_list);
-        lv_label_set_text(empty, _("无扫描结果,点「扫描」重试"));
+        lv_label_set_text(empty, _("无扫描结果,请重新扫描"));
         lv_obj_set_style_text_color(empty, DG_COL_TEXT(), 0);
         return;
     }
