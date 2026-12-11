@@ -42,6 +42,8 @@ typedef enum {
                                 检查更新按钮可用性) */
     UI_EVT_DATA_OP_RESULT, /**< 设备数据维护回执(EV_SYS_DATA_OP_RESULT;设备
                                 数据页弹成功/失败) */
+    UI_EVT_WIFI_SCAN,      /**< WiFi 扫描完成(EV_WIFI_SCAN_DONE;WiFi 设置页
+                                刷新扫描列表) */
 } ui_evt_kind_t;
 
 typedef struct {
@@ -66,6 +68,10 @@ typedef struct {
     ev_ota_update_t ota;           /* UI_EVT_OTA_STATUS */
     ev_mqtt_state_t mqtt_state;    /* UI_EVT_MQTT_STATE */
     ev_sys_data_op_t data_op;      /* UI_EVT_DATA_OP_RESULT */
+    struct {                       /* UI_EVT_WIFI_SCAN */
+        bool ok;
+        int32_t count;
+    } wifi_scan;
 } ui_evt_t;
 
 /** 入队(任意线程;队满直接丢弃,无计数器——C6-4 注释对齐实况) */

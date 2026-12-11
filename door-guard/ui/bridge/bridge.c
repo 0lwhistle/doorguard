@@ -222,6 +222,18 @@ static int on_net_cfg_result(const event_t *e, void *ud)
     return 0;
 }
 
+static int on_wifi_scan_done(const event_t *e, void *ud)
+{
+    (void)ud;
+    ui_evt_t evt;
+    memset(&evt, 0, sizeof(evt));
+    evt.kind = UI_EVT_WIFI_SCAN;
+    evt.wifi_scan.ok = ((const ev_wifi_scan_done_t *)e->data)->ok;
+    evt.wifi_scan.count = ((const ev_wifi_scan_done_t *)e->data)->count;
+    ui_evt_push(&evt);
+    return 0;
+}
+
 /* OTA 升级状态机一拍 → 关于设备页(新版本/进度/暂存终态) */
 static int on_ota_update(const event_t *e, void *ud)
 {
@@ -304,6 +316,7 @@ void bridge_init(void)
     event_bus_subscribe(EV_ENROLL_PROGRESS, on_enroll_progress, NULL);
     event_bus_subscribe(EV_VISION_QUALITY, on_vision_quality, NULL);
     event_bus_subscribe(EV_NET_CFG_RESULT, on_net_cfg_result, NULL);
+    event_bus_subscribe(EV_WIFI_SCAN_DONE, on_wifi_scan_done, NULL);
     event_bus_subscribe(EV_CAPTURE_STATE, on_capture_state, NULL);
     event_bus_subscribe(EV_SYS_SERVICE_STATE, on_service_state, NULL);
     event_bus_subscribe(EV_NET_OTA_UPDATE, on_ota_update, NULL);

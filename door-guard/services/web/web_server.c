@@ -46,6 +46,7 @@
 #include "ota/ota_package.h"
 #include "ota/ota_service.h"
 #include "ntp/ntp_service.h"
+#include "wifi/wifi_service.h"
 #include "net_info.h"
 #include "net_cfg.h"
 #include "mdns/mdns_responder.h"
@@ -871,6 +872,138 @@ static void handle_network_set(struct mg_connection *c, struct mg_http_message *
                             "已受理:配置已保存并开始应用;若地址变化,请用新地址重新访问");
     json_reply(c, 202, root);
     cJSON_Delete(root);
+}
+
+/* ---- WiFi 配网管理(wifi_service;扫描异步 202,结果经 GET /api/wifi 取;
+ *      psk 永不出服务,下发的 json 里只有 ssid) ---- */
+
+static void handle_wifi_get(struct mg_connection *c, struct mg_http_message *hm)
+{
+    if (!check_token(hm)) {
+        reply_unauthorized(c);
+        return;
+    }
+    cJSON *root = cJSON_CreateObject();
+    char buf[8192];
+    if (wifi_service_status_json(buf, sizeof(buf)) == DG_OK) {
+        cJSON *st = cJSON_Parse(buf);
+        if (st)
+            cJSON_AddItemToObject(root, "status", st);
+    }
+    if (wifi_service_store_json(buf, sizeof(buf)) == DG_OK) {
+        cJSON *nets = cJSON_Parse(buf);
+        if (nets)
+            cJSON_AddItemToObject(root, "networks", nets);
+    }
+    if (wifi_service_scan_json(buf, sizeof(buf)) == DG_OK) {
+        cJSON *scan = cJSON_Parse(buf);
+        if (scan)
+            cJSON_AddItemToObject(root, "scan", scan);
+    }
+    json_reply(c, 200, root);
+    cJSON_Delete(root);
+}
+
+static void handle_wifi_scan(struct mg_connection *c, struct mg_http_message *hm)
+{
+    if (!check_token(hm)) {
+        reply_unauthorized(c);
+        return;
+    }
+    int rc = wifi_service_scan();
+    if (rc == DG_OK || rc == DG_ERR_BUSY) {
+        cJSON *root = cJSON_CreateObject();
+        cJSON_AddBoolToObject(root, "pending", true);
+        cJSON_AddStringToObject(root, "note",
+                                rc == DG_ERR_BUSY ? "扫描进行中,结果请稍后刷新"
+                                                  : "扫描已启动,完成经 WS wifi_scan 通知");
+        json_reply(c, 202, root);
+        cJSON_Delete(root);
+        return;
+    }
+    json_msg(c, 500, "扫描启动失败");
+}
+
+static void handle_wifi_join(struct mg_connection *c, struct mg_http_message *hm)
+{
+    if (!check_token(hm)) {
+        reply_unauthorized(c);
+        return;
+    }
+    char body[512] = { 0 };
+    if (!body_copy(hm, body, sizeof(body))) {
+        json_msg(c, 400, "坏请求");
+        return;
+    }
+    cJSON *req = cJSON_Parse(body);
+    if (!req) {
+        json_msg(c, 400, "JSON 解析失败");
+        return;
+    }
+    const cJSON *jssid = cJSON_GetObjectItemCaseSensitive(req, "ssid");
+    const cJSON *jpsk = cJSON_GetObjectItemCaseSensitive(req, "psk");
+    const char *ssid = cJSON_IsString(jssid) ? jssid->valuestring : "";
+    const char *psk = cJSON_IsString(jpsk) ? jpsk->valuestring : "";
+    if (!ssid[0] || strlen(ssid) > 32) {
+        cJSON_Delete(req);
+        json_msg(c, 400, "SSID 须为 1~32 字节");
+        return;
+    }
+    size_t plen = strlen(psk);
+    if (plen > 0 && (plen < 8 || plen > 63)) {
+        cJSON_Delete(req);
+        json_msg(c, 400, "WPA 密码须 8~63 字符;开放网络留空");
+        return;
+    }
+    int rc = wifi_service_join(ssid, psk);
+    cJSON_Delete(req);
+    if (rc == DG_OK) {
+        json_msg(c, 202, "已受理:凭据已保存并开始连接");
+        return;
+    }
+    json_msg(c, rc == DG_ERR_BUSY ? 400 : 500,
+             rc == DG_ERR_BUSY ? "已存网络已满(8 条),请先删除再添加"
+                               : "加入失败");
+}
+
+static void handle_wifi_delete(struct mg_connection *c, struct mg_http_message *hm)
+{
+    if (!check_token(hm)) {
+        reply_unauthorized(c);
+        return;
+    }
+    char ssid[64] = "";
+    if (mg_http_get_var(&hm->query, "ssid", ssid, sizeof(ssid)) <= 0 ||
+        !ssid[0]) {
+        json_msg(c, 400, "缺少 ssid 参数");
+        return;
+    }
+    int rc = wifi_service_remove(ssid);
+    if (rc == DG_OK) {
+        json_msg(c, 200, "已删除并同步 supplicant");
+        return;
+    }
+    json_msg(c, rc == DG_ERR_NOT_FOUND ? 404 : 500,
+             rc == DG_ERR_NOT_FOUND ? "该网络不在已存列表" : "删除失败");
+}
+
+/* 扫描完成 → WS 轻通知(320B 上限,结果数据由前端回 GET /api/wifi 拉) */
+static int on_wifi_scan_done_ws(const event_t *e, void *ud)
+{
+    (void)ud;
+    const ev_wifi_scan_done_t *d = (const ev_wifi_scan_done_t *)e->data;
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "type", "wifi_scan");
+    cJSON_AddBoolToObject(root, "ok", d->ok);
+    cJSON_AddNumberToObject(root, "count", d->count);
+    char *s = cJSON_PrintUnformatted(root);
+    if (s) {
+        ws_enqueue(s);
+        ws_push_async();
+        free(s);
+    }
+    cJSON_Delete(root);
+    return 0;
 }
 
 /* ---- 账号/口令 ---- */
@@ -2234,6 +2367,10 @@ static const route_t s_routes[] = {
     { "GET",  "/api/ota/fw",           "升级包状态只接受 GET",      handle_ota_fw_get },
     { "DELETE", "/api/ota/fw",         "升级包删除只接受 DELETE",   handle_ota_fw_delete },
     { "POST", "/api/ota/fw/apply",     "升级触发只接受 POST",       handle_ota_fw_apply },
+    { "GET",    "/api/wifi",           "WiFi 状态只接受 GET",        handle_wifi_get },
+    { "POST",   "/api/wifi/scan",      "扫描触发只接受 POST",        handle_wifi_scan },
+    { "POST",   "/api/wifi/join",      "加入网络只接受 POST",        handle_wifi_join },
+    { "DELETE", "/api/wifi/networks",  "删除网络只接受 DELETE",      handle_wifi_delete },
 };
 
 /* 分派次序:精确路由 → /api/ws 升级 → 未知 /api/ 回 JSON 404 →
@@ -2771,6 +2908,7 @@ int web_server_start(void)
     pthread_mutex_unlock(&s_ws_mtx);
 
     s_sub_cnt = 0;
+    s_subs[s_sub_cnt++] = event_bus_subscribe(EV_WIFI_SCAN_DONE, on_wifi_scan_done_ws, NULL);
     s_subs[s_sub_cnt++] = event_bus_subscribe(EV_AUTH_RESULT, on_auth_result, NULL);
     s_subs[s_sub_cnt++] = event_bus_subscribe(EV_ENROLL_RESULT, on_enroll_result, NULL);
     s_subs[s_sub_cnt++] = event_bus_subscribe(EV_NET_NTP_RESULT, on_ntp_result, NULL);

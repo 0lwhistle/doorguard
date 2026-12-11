@@ -35,6 +35,7 @@
 #include "audio/audio_player.h"
 #include "net/netcore.h"
 #include "net/net_cfg.h"
+#include "wifi/wifi_service.h"
 #include "ntp/ntp_service.h"
 #include "ota/ota_update.h"
 #include "alarm/alarm_service.h"
@@ -276,6 +277,13 @@ static int mod_net_cfg(void)
     return net_cfg_apply_saved();
 }
 
+/* WiFi 管理:凭据存储全量推给 supplicant(先清运行态块;2026-12-12)。
+ * wpa_cli 交互阻塞,但只在装配期跑一次,业务尚未起来无影响 */
+static int mod_wifi(void)
+{
+    return wifi_service_start();
+}
+
 /* UI 失败仅告警(板上 web 上位机路径照常) */
 static int mod_ui(void)
 {
@@ -330,6 +338,7 @@ static registry_err_t register_services(void)
         { "ntp",            mod_ntp,            false, DEP_EVENT_BUS,   1, NULL },
         { "sysctl",         mod_sysctl,         false, DEP_EVENT_BUS,   1, NULL },
         { "net_cfg",        mod_net_cfg,        false, DEP_CONFIG,      1, NULL },
+        { "wifi",           mod_wifi,           false, DEP_CONFIG,      1, NULL },
         { "web",            mod_web,            false, DEP_WEB,         2,
           web_server_heartbeat_ms },
         { "mdns",           mod_mdns,           false, DEP_MDNS,        2, NULL },

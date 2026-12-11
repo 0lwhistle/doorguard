@@ -1,0 +1,484 @@
+/*
+ * wifi_service.c — WiFi 配网管理实现
+ *
+ * 关键决策(为什么这么做):
+ *   1. fork+execvp 不走 shell:SSID/PSK 作为 argv 逐项传入,内核 exec 语义
+ *      天然无注入面——比 system() 拼串+转义可靠一个量级;
+ *   2. 凭据存储是唯一事实源,/etc/wpa_supplicant.conf 只是出厂兜底:每次
+ *      push_store 先 remove_network 清运行态再加我们的块,conf 文件不动
+ *      (不动它 = 不与 buildroot 出厂模板打架,重刷后 conf 回来也无所谓);
+ *   3. wpa_cli -i wlan0 的控制口由 /etc/wpa_supplicant.conf 的
+ *      ctrl_interface 提供(板上实测在),本服务不自己拉 supplicant——
+ *      supplicant 生命周期仍归 rootfs S40/S41(与 net_cfg 的 dhcpcd 分工一致)。
+ */
+#include "wifi_service.h"
+
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <cJSON.h>
+
+#include "dg_log.h"
+#include "events.h"
+
+static const char *TAG = "[WIFI]";
+
+#define WPA_CLI        "/usr/sbin/wpa_cli"
+#define WPA_IFACE      "wlan0"
+#define STORE_PATH     "/userdata/doorguard/wifi_networks.json"
+#define SCAN_OUT_MAX   8192
+#define CMD_OUT_MAX    512
+
+/* ---- 服务态 ---- */
+static pthread_mutex_t s_mu = PTHREAD_MUTEX_INITIALIZER;
+static bool s_running;
+static pthread_t s_scan_tid;
+static bool s_scan_tid_valid;
+static volatile bool s_scanning;
+
+/* 最近扫描结果(JSON 数组文本;getter 直接给,事件只通知完成) */
+static char s_scan_json[SCAN_OUT_MAX];
+
+/* ---- wpa_cli 执行(参数数组直 exec,免 shell) ---- */
+
+static int run_wpa_cli(char *const argv_extra[], char *out, size_t cap)
+{
+    int fds[2];
+    if (pipe(fds) != 0)
+        return DG_ERR_IO;
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(fds[0]);
+        close(fds[1]);
+        return DG_ERR_IO;
+    }
+    if (pid == 0) {
+        /* 子进程:stdout→管道,stderr→null(报错内容我们不展示) */
+        dup2(fds[1], STDOUT_FILENO);
+        close(fds[0]);
+        close(fds[1]);
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDERR_FILENO);
+            close(devnull);
+        }
+        char *argv[24];
+        int n = 0;
+        argv[n++] = (char *)WPA_CLI;
+        argv[n++] = (char *)"-i";
+        argv[n++] = (char *)WPA_IFACE;
+        for (int i = 0; argv_extra[i] && n < 22; i++)
+            argv[n++] = argv_extra[i];
+        argv[n] = NULL;
+        execv(WPA_CLI, argv);
+        _exit(127);
+    }
+    close(fds[1]);
+
+    size_t got = 0;
+    if (out && cap) {
+        ssize_t r;
+        while (got < cap - 1 &&
+               (r = read(fds[0], out + got, cap - 1 - got)) > 0)
+            got += (size_t)r;
+        out[got] = '\0';
+    }
+    close(fds[0]);
+
+    int st = 0;
+    waitpid(pid, &st, 0);
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0)
+        return DG_ERR_NETWORK;
+    return DG_OK;
+}
+
+/* ---- 存储(JSON 文件;唯一事实源) ---- */
+
+static cJSON *store_load(void)
+{
+    FILE *f = fopen(STORE_PATH, "r");
+    if (!f)
+        return cJSON_CreateArray();
+    char buf[4096];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    cJSON *arr = cJSON_Parse(buf);
+    if (!arr || !cJSON_IsArray(arr)) {
+        if (arr)
+            cJSON_Delete(arr);
+        return cJSON_CreateArray();
+    }
+    return arr;
+}
+
+static int store_save(cJSON *arr)
+{
+    char *s = cJSON_PrintUnformatted(arr);
+    if (!s)
+        return DG_ERR_NO_MEMORY;
+    mkdir("/userdata/doorguard", 0755);
+    FILE *f = fopen(STORE_PATH, "w");
+    if (!f) {
+        cJSON_free(s);
+        return DG_ERR_IO;
+    }
+    fputs(s, f);
+    fclose(f);
+    chmod(STORE_PATH, 0600);             /* 凭据文件仅 root 可读 */
+    cJSON_free(s);
+    return DG_OK;
+}
+
+static int store_find(cJSON *arr, const char *ssid)
+{
+    cJSON *it;
+    int i = 0;
+    cJSON_ArrayForEach(it, arr)
+    {
+        cJSON *s = cJSON_GetObjectItemCaseSensitive(it, "ssid");
+        if (cJSON_IsString(s) && strcmp(s->valuestring, ssid) == 0)
+            return i;
+        i++;
+    }
+    return -1;
+}
+
+/* ---- supplicant 同步 ---- */
+
+/* 清运行态全部网络块(conf 文件不动):list_networks 解析 id 列 → 逐个 remove */
+static void supplicant_clear(void)
+{
+    char out[CMD_OUT_MAX];
+    if (run_wpa_cli((char *[]){"list_networks", NULL}, out, sizeof(out)) != DG_OK)
+        return;
+    char *line = strtok(out, "\n");      /* 首行=表头 */
+    while ((line = strtok(NULL, "\n"))) {
+        char *end = NULL;
+        long id = strtol(line, &end, 10);
+        if (end == line)
+            continue;
+        char idbuf[16];
+        snprintf(idbuf, sizeof(idbuf), "%ld", id);
+        run_wpa_cli((char *[]){"remove_network", idbuf, NULL}, NULL, 0);
+    }
+}
+
+static void supplicant_add(const char *ssid, const char *psk)
+{
+    char idbuf[16];
+    char out[CMD_OUT_MAX];
+    if (run_wpa_cli((char *[]){"add_network", NULL}, out, sizeof(out)) != DG_OK)
+        return;
+    long id = strtol(out, NULL, 10);
+    snprintf(idbuf, sizeof(idbuf), "%ld", id);
+
+    run_wpa_cli((char *[]){"set_network", idbuf, "ssid", (char *)ssid, NULL},
+                NULL, 0);
+    if (psk && psk[0]) {
+        run_wpa_cli((char *[]){"set_network", idbuf, "psk", (char *)psk, NULL},
+                    NULL, 0);
+    } else {
+        /* 开放网络:key_mgmt NONE(值 "NONE") */
+        run_wpa_cli((char *[]){"set_network", idbuf, "key_mgmt", "NONE", NULL},
+                    NULL, 0);
+    }
+    run_wpa_cli((char *[]){"enable_network", idbuf, NULL}, NULL, 0);
+}
+
+/* 存储全量 → supplicant 运行态(开机与增删后共用) */
+static void push_store(void)
+{
+    pthread_mutex_lock(&s_mu);
+    cJSON *arr = store_load();
+    supplicant_clear();
+    cJSON *it;
+    cJSON_ArrayForEach(it, arr)
+    {
+        cJSON *s = cJSON_GetObjectItemCaseSensitive(it, "ssid");
+        cJSON *p = cJSON_GetObjectItemCaseSensitive(it, "psk");
+        if (cJSON_IsString(s))
+            supplicant_add(s->valuestring,
+                           cJSON_IsString(p) ? p->valuestring : "");
+    }
+    cJSON_Delete(arr);
+    pthread_mutex_unlock(&s_mu);
+}
+
+/* ---- 扫描(worker 线程) ---- */
+
+/* scan_results 行解析:bssid\tfreq\tsignal\tflags\tssid(rest,可含制表符)
+ * 同名去重保最强;输出 [{"ssid","signal","locked"}](signal=dBm 数字串) */
+static void parse_scan_results(char *raw, char *out, size_t cap)
+{
+    cJSON *arr = cJSON_CreateArray();
+    char *line = strtok(raw, "\n");      /* 首行=表头 */
+    while ((line = strtok(NULL, "\n"))) {
+        char *f1 = strchr(line, '\t');
+        if (!f1)
+            continue;
+        char *f2 = strchr(f1 + 1, '\t');
+        if (!f2)
+            continue;
+        char *f3 = strchr(f2 + 1, '\t');
+        if (!f3)
+            continue;
+        char *f4 = strchr(f3 + 1, '\t');
+        char *ssid = f4 ? f4 + 1 : NULL;
+        if (!ssid || !ssid[0])
+            continue;                    /* 隐藏网络:列表场景不展示(v1) */
+        *f2 = '\0';
+        *f3 = '\0';
+        const char *signal = f2 + 1;
+        const char *flags = f3 + 1;
+        *f4 = '\0';
+
+        cJSON *dup = NULL;
+        cJSON *it;
+        cJSON_ArrayForEach(it, arr)
+        {
+            cJSON *s = cJSON_GetObjectItemCaseSensitive(it, "ssid");
+            if (cJSON_IsString(s) && strcmp(s->valuestring, ssid) == 0)
+            {
+                dup = it;
+                break;
+            }
+        }
+        bool locked = strstr(flags, "PSK") || strstr(flags, "EAP") ||
+                      strstr(flags, "WEP");
+        if (dup) {
+            cJSON *old = cJSON_GetObjectItemCaseSensitive(dup, "signal");
+            if (cJSON_IsString(old) && atoi(signal) > atoi(old->valuestring)) {
+                cJSON_ReplaceItemInObject(dup, "signal",
+                                          cJSON_CreateString(signal));
+                cJSON_ReplaceItemInObject(dup, "locked",
+                                          cJSON_CreateBool(locked));
+            }
+            continue;
+        }
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "ssid", ssid);
+        cJSON_AddStringToObject(o, "signal", signal);
+        cJSON_AddBoolToObject(o, "locked", locked);
+        cJSON_AddItemToArray(arr, o);
+    }
+    char *s = cJSON_PrintUnformatted(arr);
+    snprintf(out, cap, "%s", s ? s : "[]");
+    cJSON_free(s);
+    cJSON_Delete(arr);
+}
+
+static void *scan_worker(void *arg)
+{
+    (void)arg;
+    char raw[SCAN_OUT_MAX];
+    bool ok = run_wpa_cli((char *[]){"scan", NULL}, raw, sizeof(raw)) == DG_OK;
+    if (ok)
+        ok = run_wpa_cli((char *[]){"scan_results", NULL}, raw,
+                         sizeof(raw)) == DG_OK;
+
+    pthread_mutex_lock(&s_mu);
+    if (ok)
+        parse_scan_results(raw, s_scan_json, sizeof(s_scan_json));
+    s_scanning = false;
+    pthread_mutex_unlock(&s_mu);
+
+    ev_wifi_scan_done_t ev = { .ok = ok, .count = 0 };
+    EVENT_BUS_PUBLISH(EV_WIFI_SCAN_DONE, &ev);
+    return NULL;
+}
+
+/* ---- 生命周期 ---- */
+
+int wifi_service_start(void)
+{
+    pthread_mutex_lock(&s_mu);
+    if (s_running) {
+        pthread_mutex_unlock(&s_mu);
+        return DG_OK;
+    }
+    s_running = true;
+    s_scan_json[0] = '\0';
+    pthread_mutex_unlock(&s_mu);
+
+    push_store();
+    DG_LOGI(TAG, "WiFi 管理就绪(存储已推送 supplicant)");
+    return DG_OK;
+}
+
+void wifi_service_stop(void)
+{
+    pthread_mutex_lock(&s_mu);
+    s_running = false;
+    pthread_t tid = s_scan_tid;
+    bool valid = s_scan_tid_valid;
+    s_scan_tid_valid = false;
+    pthread_mutex_unlock(&s_mu);
+    if (valid)
+        pthread_join(tid, NULL);
+}
+
+int wifi_service_scan(void)
+{
+    pthread_mutex_lock(&s_mu);
+    if (!s_running) {
+        pthread_mutex_unlock(&s_mu);
+        return DG_ERR_NOT_INIT;
+    }
+    if (s_scanning) {
+        pthread_mutex_unlock(&s_mu);
+        return DG_ERR_BUSY;
+    }
+    s_scanning = true;
+    pthread_mutex_unlock(&s_mu);
+
+    if (pthread_create(&s_scan_tid, NULL, scan_worker, NULL) != 0) {
+        pthread_mutex_lock(&s_mu);
+        s_scanning = false;
+        pthread_mutex_unlock(&s_mu);
+        return DG_ERR_IO;
+    }
+    s_scan_tid_valid = true;
+    return DG_OK;
+}
+
+int wifi_service_scan_json(char *out, size_t cap)
+{
+    if (!out || cap == 0)
+        return DG_ERR_PARAM;
+    pthread_mutex_lock(&s_mu);
+    snprintf(out, cap, "%s", s_scan_json[0] ? s_scan_json : "[]");
+    pthread_mutex_unlock(&s_mu);
+    return DG_OK;
+}
+
+int wifi_service_store_json(char *out, size_t cap)
+{
+    if (!out || cap == 0)
+        return DG_ERR_PARAM;
+    pthread_mutex_lock(&s_mu);
+    cJSON *arr = store_load();
+    /* 只出 ssid——psk 永不出服务 */
+    cJSON *pub = cJSON_CreateArray();
+    cJSON *it;
+    cJSON_ArrayForEach(it, arr)
+    {
+        cJSON *s = cJSON_GetObjectItemCaseSensitive(it, "ssid");
+        if (cJSON_IsString(s)) {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "ssid", s->valuestring);
+            cJSON_AddItemToArray(pub, o);
+        }
+    }
+    char *s = cJSON_PrintUnformatted(pub);
+    snprintf(out, cap, "%s", s ? s : "[]");
+    cJSON_free(s);
+    cJSON_Delete(pub);
+    cJSON_Delete(arr);
+    pthread_mutex_unlock(&s_mu);
+    return DG_OK;
+}
+
+int wifi_service_join(const char *ssid, const char *psk)
+{
+    if (!ssid || !ssid[0])
+        return DG_ERR_PARAM;
+    pthread_mutex_lock(&s_mu);
+    if (!s_running) {
+        pthread_mutex_unlock(&s_mu);
+        return DG_ERR_NOT_INIT;
+    }
+    cJSON *arr = store_load();
+    int idx = store_find(arr, ssid);
+    if (idx < 0) {
+        if (cJSON_GetArraySize(arr) >= WIFI_STORE_MAX) {
+            cJSON_Delete(arr);
+            pthread_mutex_unlock(&s_mu);
+            DG_LOGW(TAG, "已存网络满 %d 条,拒绝加入 %s", WIFI_STORE_MAX, ssid);
+            return DG_ERR_BUSY;
+        }
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "ssid", ssid);
+        cJSON_AddStringToObject(o, "psk", psk ? psk : "");
+        cJSON_AddItemToArray(arr, o);
+    } else {
+        cJSON *o = cJSON_GetArrayItem(arr, idx);
+        cJSON_DeleteItemFromObject(o, "psk");
+        cJSON_AddStringToObject(o, "psk", psk ? psk : "");
+    }
+    int rc = store_save(arr);
+    cJSON_Delete(arr);
+    if (rc != DG_OK) {
+        pthread_mutex_unlock(&s_mu);
+        return rc;
+    }
+    push_store();
+    pthread_mutex_unlock(&s_mu);
+    DG_LOGI(TAG, "加入网络 %s(psk %s)", ssid, psk && psk[0] ? "已设" : "开放");
+    return DG_OK;
+}
+
+int wifi_service_remove(const char *ssid)
+{
+    if (!ssid || !ssid[0])
+        return DG_ERR_PARAM;
+    pthread_mutex_lock(&s_mu);
+    if (!s_running) {
+        pthread_mutex_unlock(&s_mu);
+        return DG_ERR_NOT_INIT;
+    }
+    cJSON *arr = store_load();
+    int idx = store_find(arr, ssid);
+    if (idx < 0) {
+        cJSON_Delete(arr);
+        pthread_mutex_unlock(&s_mu);
+        return DG_ERR_NOT_FOUND;
+    }
+    cJSON_DeleteItemFromArray(arr, idx);
+    int rc = store_save(arr);
+    cJSON_Delete(arr);
+    if (rc != DG_OK) {
+        pthread_mutex_unlock(&s_mu);
+        return rc;
+    }
+    push_store();
+    pthread_mutex_unlock(&s_mu);
+    DG_LOGI(TAG, "删除网络 %s", ssid);
+    return DG_OK;
+}
+
+int wifi_service_status_json(char *out, size_t cap)
+{
+    if (!out || cap == 0)
+        return DG_ERR_PARAM;
+    char raw[CMD_OUT_MAX];
+    if (run_wpa_cli((char *[]){"status", NULL}, raw, sizeof(raw)) != DG_OK) {
+        snprintf(out, cap, "{\"state\":\"unavailable\"}");
+        return DG_OK;
+    }
+    char state[32] = "", ssid[33] = "";
+    char *line = strtok(raw, "\n");
+    while (line) {
+        if (!strncmp(line, "wpa_state=", 10))
+            snprintf(state, sizeof(state), "%s", line + 10);
+        else if (!strncmp(line, "ssid=", 5))
+            snprintf(ssid, sizeof(ssid), "%s", line + 5);
+        line = strtok(NULL, "\n");
+    }
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "state", state);
+    cJSON_AddStringToObject(o, "ssid", ssid);
+    char *s = cJSON_PrintUnformatted(o);
+    snprintf(out, cap, "%s", s ? s : "{}");
+    cJSON_free(s);
+    cJSON_Delete(o);
+    return DG_OK;
+}

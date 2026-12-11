@@ -385,13 +385,14 @@ add_library(dg_net STATIC
     services/mqtt/mqtt_service.c
     services/mdns/mdns_responder.c
     services/mdns/mdns_wire.c
+    services/wifi/wifi_service.c
 )
 target_include_directories(dg_net PUBLIC ${CMAKE_SOURCE_DIR}/services
                                          ${CMAKE_SOURCE_DIR}/modules)
 target_link_libraries(dg_net PUBLIC dg_net_info)
 # crypto:web_auth(PBKDF2)/web_session(RAND)依赖;mongoose 自带 SHA1 无需 shim
 target_link_libraries(dg_net PUBLIC dg_access dg_storage mongoose crypto dg_timeutil
-                                    dg_iccard)
+                                    dg_iccard cjson)
 # web_stream 目标定义在 dg_camera 之后(见该处注释),这里补挂进 dg_net
 target_link_libraries(dg_net PUBLIC dg_web_stream)
 

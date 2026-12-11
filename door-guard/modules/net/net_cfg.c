@@ -129,8 +129,35 @@ int net_cfg_dup_scan(const char (*names)[16], const char (*ips)[16],
     return DG_ERR_NOT_FOUND;
 }
 
-/* 应用目标接口:rank_pick 三级规则——**不要求已拿到地址**(静态配置的首次
- * 应用/开机恢复恰恰发生在"接口还没地址"时;但要求真实出口或载波在位)。
+/* 多口互斥(L3 级,2026-12-12 拍板):net_if=eth → 压下 wifi 侧(wpa_cli
+ * disconnect 断关联保活 supplicant + dhcpcd -x 撤管理 + flush 撤地址,并把
+ * eth 口确保 UP——可能刚从 wifi 模式 down 过来);net_if=wifi → ip link set
+ * eth0/eth1 down(载波事件不再发生,dhcpcd 不会再拉起);auto → 不干预。
+ * 应用时与开机装配时都执行;目标族不在位**不拒绝**(拍板:允许+强提示),
+ * 由 UI/web 提示层负责警告,这里只留日志。system 拼串的命令字面量全部
+ * 常量,无注入面 */
+static void enforce_exclusive(const char *family)
+{
+    if (!family[0] || strcmp(family, "auto") == 0)
+        return;
+    if (strcmp(family, "eth") == 0) {
+        system("wpa_cli -i wlan0 disconnect >/dev/null 2>&1");
+        system("dhcpcd -x wlan0 >/dev/null 2>&1");
+        system("ip addr flush dev wlan0 >/dev/null 2>&1");
+        system("ip link set eth0 up >/dev/null 2>&1");
+        system("ip link set eth1 up >/dev/null 2>&1");
+        DG_LOGI(TAG, "互斥:有线模式,wifi 侧已断开");
+    } else if (strcmp(family, "wifi") == 0) {
+        system("ip link set eth0 down >/dev/null 2>&1");
+        system("ip link set eth1 down >/dev/null 2>&1");
+        system("ip link set wlan0 up >/dev/null 2>&1");
+        DG_LOGI(TAG, "互斥:wifi 模式,有线口已 down");
+    }
+}
+
+/* 应用目标接口:网卡族过滤(net_cfg_if_matches,2026-12-12)→ rank_pick 三级
+ * 规则——**不要求已拿到地址**(静态配置的首次应用/开机恢复恰恰发生在"接口
+ * 还没地址"时;但要求真实出口或载波在位)。
  * v4 wifi 实测坑(2026-12-11):eth0/eth1 恒 UP(无载波)且 ifindex 排在
  * wlan0 之前,旧"首个 UP"规则会选中空口——静态配置打错网卡永不生效 */
 #define PICK_MAX 16
@@ -188,6 +215,13 @@ static int pick_ifname(char *out, size_t cap)
 /* 应用主体(持锁调用)。成功返回 DG_OK 并经 out_result 回实际地址 */
 static int apply_locked(const net_cfg_req_t *r, net_info_addr_t *out_result)
 {
+    /* 多口互斥先于一切地址动作(压下另一侧后,dup_scan 扫到的是互斥后的
+     * 干净状态;auto 族不干预) */
+    {
+        const dg_cfg_t *c = cfg_get();
+        enforce_exclusive(c && c->net_if[0] ? c->net_if : "auto");
+    }
+
     char ifname[16];
     if (pick_ifname(ifname, sizeof(ifname)) != DG_OK) {
         DG_LOGW(TAG, "无可用接口(网线未插?),配置不生效");
@@ -291,7 +325,14 @@ int net_cfg_apply(const net_cfg_req_t *r, net_info_addr_t *out_result)
 int net_cfg_apply_saved(void)
 {
     const dg_cfg_t *cfg = cfg_get();
-    if (!cfg || strcmp(cfg->net_mode, "static") != 0)
+    if (!cfg)
+        return DG_OK;
+
+    /* 互斥装配先于地址来源(2026-12-12):开机即把非目标侧压下,静态/DHCP
+     * 都执行——这是 wifi 模式下有线口不再拿地址的唯一开机保障 */
+    enforce_exclusive(cfg->net_if[0] ? cfg->net_if : "auto");
+
+    if (strcmp(cfg->net_mode, "static") != 0)
         return DG_OK;                        /* dhcp/未知:交给 S41dhcpcd */
 
     net_cfg_req_t r;

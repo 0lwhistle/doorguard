@@ -101,6 +101,7 @@ typedef struct {
 #define EV_NET_CFG_SET       EV_DEF(DG_MODULE_ID_NET, 0x000A)    /**< UI→net:应用网络配置(设备端屏幕设置) */
 #define EV_NET_CFG_RESULT    EV_DEF(DG_MODULE_ID_NET, 0x000B)    /**< net→UI:网络配置应用结果 */
 #define EV_NET_OTA_UPDATE    EV_DEF(DG_MODULE_ID_NET, 0x000C)    /**< OTA 升级状态机(公告评估/下载进度/暂存终态;services/ota/ota_update) */
+#define EV_WIFI_SCAN_DONE    EV_DEF(DG_MODULE_ID_NET, 0x000D)    /**< WiFi 扫描完成(wifi_service 异步;结果经 wifi_service_scan_json 取,事件只通知) */
 
 /* HAL:硬件事件(HAL → 服务)。IC 已激活(2026-10-01 card_provider 落地);
  * 指纹状态/门磁链路尚未接入,契约保留待硬件接入 */
@@ -324,6 +325,13 @@ typedef struct {
     char mask[16];
     char gw[16];                          /**< 空串 = 不下发默认路由 */
 } ev_net_cfg_set_t;
+
+/** EV_WIFI_SCAN_DONE:WiFi 扫描完成(wifi_service 异步扫描;结果经
+ *  wifi_service_scan_json 取——事件只做完成通知,不带数据) */
+typedef struct {
+    bool ok;                              /**< 扫描成功标记 */
+    int32_t count;                        /**< 结果条数(去重后;0=无可见网络) */
+} ev_wifi_scan_done_t;
 
 /** EV_NET_CFG_RESULT */
 typedef struct {
