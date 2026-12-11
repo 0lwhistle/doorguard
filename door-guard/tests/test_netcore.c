@@ -30,12 +30,6 @@ static void nul_fn(void *arg)
     (void)arg;
 }
 
-static void spin_until(bool *flag, int timeout_ms)
-{
-    for (int i = 0; i < timeout_ms / 5 && !*flag; i++)
-        usleep(5 * 1000);
-}
-
 static void t_lifecycle(void)
 {
     DG_CHECK(netcore_running() == false);

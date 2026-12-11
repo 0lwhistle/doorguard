@@ -7,6 +7,7 @@
 
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>   /* llabs */
 #include <time.h>
 
 static void nap_ms(int ms)

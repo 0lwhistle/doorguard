@@ -6,6 +6,7 @@
  *   别人的名字(nope.local)→ 静默(超时无应答)。
  * wire 层编解码已有 test_mdns_wire,本件只测「查询进来 → 应答出去」的链路。
  */
+#define _GNU_SOURCE             /* memmem */
 #include "dg_test.h"
 #include "mdns_responder.h"
 #include "storage.h"
