@@ -924,51 +924,9 @@ static void handle_wifi_scan(struct mg_connection *c, struct mg_http_message *hm
     json_msg(c, 500, "扫描启动失败");
 }
 
-/* join/remove 含多次阻塞 wpa_cli 控制口往返(实测 supplicant 忙时单次可达
- * 数秒)——**决不占 loop 线程**(与 net_cfg apply_worker 同纪律):校验在
- * 请求线程做,真正的 wpa 操作 detached worker 执行,202 立即回 */
-typedef struct {
-    char ssid[33];
-    char psk[64];
-} wifi_job_t;
-
-static void *wifi_join_worker(void *arg)
-{
-    wifi_job_t *j = arg;
-    int rc = wifi_service_join(j->ssid, j->psk);
-    if (rc == DG_OK)
-        DG_LOGI(TAG, "WiFi join 生效: %s", j->ssid);
-    else
-        DG_LOGW(TAG, "WiFi join 失败(%d): %s", rc, j->ssid);
-    free(j);
-    return NULL;
-}
-
-static void *wifi_remove_worker(void *arg)
-{
-    wifi_job_t *j = arg;
-    int rc = wifi_service_remove(j->ssid);
-    if (rc != DG_OK)
-        DG_LOGW(TAG, "WiFi 删除失败(%d): %s", rc, j->ssid);
-    free(j);
-    return NULL;
-}
-
-static void spawn_wifi_job(void *(*fn)(void *), const char *ssid,
-                           const char *psk)
-{
-    wifi_job_t *j = calloc(1, sizeof(*j));
-    if (!j)
-        return;
-    snprintf(j->ssid, sizeof(j->ssid), "%s", ssid ? ssid : "");
-    snprintf(j->psk, sizeof(j->psk), "%s", psk ? psk : "");
-    pthread_t tid;
-    if (pthread_create(&tid, fn, j, NULL) == 0)
-        pthread_detach(tid);
-    else
-        free(j);
-}
-
+/* join/remove 均为 wifi_service 队列的入队操作(即刻返回,常驻 worker 串行
+ * 执行 wpa 操作)——handler 不阻塞 loop(2026-12-12:原 detached 线程方案的
+ * pthread_create 在板上崩,改为服务内常驻 worker) */
 static void handle_wifi_join(struct mg_connection *c, struct mg_http_message *hm)
 {
     if (!check_token(hm)) {
@@ -1009,8 +967,13 @@ static void handle_wifi_join(struct mg_connection *c, struct mg_http_message *hm
         json_msg(c, 400, msg);
         return;
     }
-    spawn_wifi_job(wifi_join_worker, ssid, psk);
-    json_msg(c, 202, "已受理:凭据保存与连接在后台进行");
+    int rc = wifi_service_join(ssid, psk);
+    if (rc == DG_OK) {
+        json_msg(c, 202, "已受理:凭据保存与连接在后台进行");
+        return;
+    }
+    json_msg(c, rc == DG_ERR_BUSY ? 400 : 500,
+             rc == DG_ERR_BUSY ? "处理队列忙,请稍后重试" : "加入失败");
 }
 
 static void handle_wifi_delete(struct mg_connection *c, struct mg_http_message *hm)
@@ -1025,8 +988,13 @@ static void handle_wifi_delete(struct mg_connection *c, struct mg_http_message *
         json_msg(c, 400, "缺少 ssid 参数");
         return;
     }
-    spawn_wifi_job(wifi_remove_worker, ssid, NULL);
-    json_msg(c, 202, "已受理:后台删除");
+    int rc = wifi_service_remove(ssid);
+    if (rc == DG_OK) {
+        json_msg(c, 202, "已受理:后台删除");
+        return;
+    }
+    json_msg(c, rc == DG_ERR_BUSY ? 400 : 500,
+             rc == DG_ERR_BUSY ? "处理队列忙,请稍后重试" : "删除失败");
 }
 
 /* 扫描完成 → WS 轻通知(320B 上限,结果数据由前端回 GET /api/wifi 拉) */

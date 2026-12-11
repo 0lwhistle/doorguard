@@ -42,9 +42,28 @@ static const char *TAG = "[WIFI]";
 /* ---- 服务态 ---- */
 static pthread_mutex_t s_mu = PTHREAD_MUTEX_INITIALIZER;
 static bool s_running;
-static pthread_t s_scan_tid;
-static bool s_scan_tid_valid;
-static volatile bool s_scanning;
+
+/* 请求队列 + 常驻 worker(2026-12-12 板上实测:运行时 pthread_create 崩在
+ * libc——栈解到 handle_wifi_join→pthread_create→SIGSEGV;启动期建线程未崩。
+ * 规避:worker 只在 start 建一次,scan/join/remove 一律入队——顺带把 wpa
+ * 控制口操作天然串行化(并发多线程同时打控制口本就不是好主意) */
+enum { WIFI_OP_SCAN = 1, WIFI_OP_JOIN, WIFI_OP_REMOVE };
+typedef struct {
+    int op;
+    char ssid[33];
+    char psk[64];
+} wifi_req_t;
+
+#define WIFI_Q_MAX 8
+static wifi_req_t s_q[WIFI_Q_MAX];
+static int s_qh, s_qt;
+static pthread_mutex_t s_qmu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_qcv;
+static bool s_qcv_init;
+static pthread_t s_wtid;
+static bool s_wtid_valid;
+static bool s_wquit;
+static bool s_scan_pending;
 
 /* 最近扫描结果(条目数组=单源;scan_json 由它现场拼,事件只通知完成) */
 static wifi_scan_item_t s_scan_items[16];
@@ -451,9 +470,8 @@ static void parse_scan_results(char *raw)
     }
 }
 
-static void *scan_worker(void *arg)
+static void do_scan(void)
 {
-    (void)arg;
     char raw[SCAN_OUT_MAX];
     bool ok = run_wpa_cli((char *[]){"scan", NULL}, raw, sizeof(raw)) == DG_OK;
     if (ok)
@@ -464,12 +482,60 @@ static void *scan_worker(void *arg)
     if (ok)
         parse_scan_results(raw);
     int n = s_scan_n;
-    s_scanning = false;
     pthread_mutex_unlock(&s_mu);
 
     ev_wifi_scan_done_t ev = { .ok = ok, .count = n };
     EVENT_BUS_PUBLISH(EV_WIFI_SCAN_DONE, &ev);
+}
+
+/* 常驻 worker:串行消费 scan/join/remove(启动期建一次,运行时零创建) */
+static void *req_worker(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        pthread_mutex_lock(&s_qmu);
+        while (s_qh == s_qt && !s_wquit)
+            pthread_cond_wait(&s_qcv, &s_qmu);
+        if (s_wquit && s_qh == s_qt) {
+            pthread_mutex_unlock(&s_qmu);
+            break;
+        }
+        wifi_req_t r = s_q[s_qt];
+        s_qt = (s_qt + 1) % WIFI_Q_MAX;
+        if (r.op == WIFI_OP_SCAN)
+            s_scan_pending = false;
+        pthread_mutex_unlock(&s_qmu);
+
+        if (r.op == WIFI_OP_SCAN)
+            do_scan();
+        else if (r.op == WIFI_OP_JOIN)
+            join_sync(r.ssid, r.psk);
+        else if (r.op == WIFI_OP_REMOVE)
+            remove_sync(r.ssid);
+    }
     return NULL;
+}
+
+/* 入队(任意线程);满 → DG_ERR_BUSY */
+static int enqueue(int op, const char *ssid, const char *psk)
+{
+    pthread_mutex_lock(&s_qmu);
+    if (!s_wtid_valid) {
+        pthread_mutex_unlock(&s_qmu);
+        return DG_ERR_NOT_INIT;
+    }
+    int next = (s_qh + 1) % WIFI_Q_MAX;
+    if (next == s_qt) {
+        pthread_mutex_unlock(&s_qmu);
+        return DG_ERR_BUSY;
+    }
+    s_q[s_qh].op = op;
+    snprintf(s_q[s_qh].ssid, sizeof(s_q[s_qh].ssid), "%s", ssid ? ssid : "");
+    snprintf(s_q[s_qh].psk, sizeof(s_q[s_qh].psk), "%s", psk ? psk : "");
+    s_qh = next;
+    pthread_cond_signal(&s_qcv);
+    pthread_mutex_unlock(&s_qmu);
+    return DG_OK;
 }
 
 /* ---- 生命周期 ---- */
@@ -487,6 +553,21 @@ int wifi_service_start(void)
 
     first_run_import();
     push_store();
+
+    /* 常驻 worker:启动期建一次(运行时不再 pthread_create,板测崩点规避) */
+    pthread_mutex_lock(&s_qmu);
+    if (!s_qcv_init) {
+        pthread_cond_init(&s_qcv, NULL);
+        s_qcv_init = true;
+    }
+    s_qh = s_qt = 0;
+    s_wquit = false;
+    if (!s_wtid_valid &&
+        pthread_create(&s_wtid, NULL, req_worker, NULL) == 0) {
+        s_wtid_valid = true;
+    }
+    pthread_mutex_unlock(&s_qmu);
+
     DG_LOGI(TAG, "WiFi 管理就绪(存储已推送 supplicant)");
     return DG_OK;
 }
@@ -495,10 +576,16 @@ void wifi_service_stop(void)
 {
     pthread_mutex_lock(&s_mu);
     s_running = false;
-    pthread_t tid = s_scan_tid;
-    bool valid = s_scan_tid_valid;
-    s_scan_tid_valid = false;
     pthread_mutex_unlock(&s_mu);
+
+    pthread_mutex_lock(&s_qmu);
+    s_wquit = true;
+    pthread_t tid = s_wtid;
+    bool valid = s_wtid_valid;
+    s_wtid_valid = false;
+    if (s_qcv_init)
+        pthread_cond_signal(&s_qcv);
+    pthread_mutex_unlock(&s_qmu);
     if (valid)
         pthread_join(tid, NULL);
 }
@@ -510,21 +597,23 @@ int wifi_service_scan(void)
         pthread_mutex_unlock(&s_mu);
         return DG_ERR_NOT_INIT;
     }
-    if (s_scanning) {
-        pthread_mutex_unlock(&s_mu);
-        return DG_ERR_BUSY;
-    }
-    s_scanning = true;
     pthread_mutex_unlock(&s_mu);
 
-    if (pthread_create(&s_scan_tid, NULL, scan_worker, NULL) != 0) {
-        pthread_mutex_lock(&s_mu);
-        s_scanning = false;
-        pthread_mutex_unlock(&s_mu);
-        return DG_ERR_IO;
+    pthread_mutex_lock(&s_qmu);
+    if (s_scan_pending) {
+        pthread_mutex_unlock(&s_qmu);
+        return DG_ERR_BUSY;              /* 已在队列里,别重复扫 */
     }
-    s_scan_tid_valid = true;
-    return DG_OK;
+    s_scan_pending = true;
+    pthread_mutex_unlock(&s_qmu);
+
+    int rc = enqueue(WIFI_OP_SCAN, NULL, NULL);
+    if (rc != DG_OK) {
+        pthread_mutex_lock(&s_qmu);
+        s_scan_pending = false;
+        pthread_mutex_unlock(&s_qmu);
+    }
+    return rc;
 }
 
 int wifi_service_scan_json(char *out, size_t cap)
@@ -627,7 +716,8 @@ int wifi_service_store_json(char *out, size_t cap)
     return DG_OK;
 }
 
-int wifi_service_join(const char *ssid, const char *psk)
+/* 同步实现(仅 worker 调用;公共入口见下方入队包装) */
+static int join_sync(const char *ssid, const char *psk)
 {
     if (!ssid || !ssid[0])
         return DG_ERR_PARAM;
@@ -667,7 +757,7 @@ int wifi_service_join(const char *ssid, const char *psk)
     return DG_OK;
 }
 
-int wifi_service_remove(const char *ssid)
+static int remove_sync(const char *ssid)
 {
     if (!ssid || !ssid[0])
         return DG_ERR_PARAM;
@@ -694,6 +784,31 @@ int wifi_service_remove(const char *ssid)
     pthread_mutex_unlock(&s_mu);
     DG_LOGI(TAG, "删除网络 %s", ssid);
     return DG_OK;
+}
+
+/* 公共入口:入队即返回(async;结果看日志与 GET /api/wifi 状态) */
+int wifi_service_join(const char *ssid, const char *psk)
+{
+    if (!ssid || !ssid[0])
+        return DG_ERR_PARAM;
+    pthread_mutex_lock(&s_mu);
+    bool up = s_running;
+    pthread_mutex_unlock(&s_mu);
+    if (!up)
+        return DG_ERR_NOT_INIT;
+    return enqueue(WIFI_OP_JOIN, ssid, psk);
+}
+
+int wifi_service_remove(const char *ssid)
+{
+    if (!ssid || !ssid[0])
+        return DG_ERR_PARAM;
+    pthread_mutex_lock(&s_mu);
+    bool up = s_running;
+    pthread_mutex_unlock(&s_mu);
+    if (!up)
+        return DG_ERR_NOT_INIT;
+    return enqueue(WIFI_OP_REMOVE, ssid, NULL);
 }
 
 int wifi_service_status_json(char *out, size_t cap)
