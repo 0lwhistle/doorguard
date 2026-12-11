@@ -337,6 +337,11 @@ if(NOT DG_SIM AND NOT DG_BUILD_TESTS)
     add_executable(fp_probe tools/fp_probe.c)
     target_link_libraries(fp_probe PRIVATE dg_fp_as608 dg_uart dg_timeutil dg_log)
 
+    # dma-heap 读一致性探针(板上跑,P2 E1 实验;RTSP sink 帧源判定依据):
+    # 停 S60doorguard 后跑,应用独占 /dev/video51。判读见文件头注
+    add_executable(dmabuf_probe tools/dmabuf_probe.c)
+    target_link_libraries(dmabuf_probe PRIVATE dg_camera dg_timeutil dg_log)
+
     add_library(dg_npu STATIC drv/npu/npu_model.c drv/npu/npu_pre.c)
     target_include_directories(dg_npu PUBLIC ${CMAKE_SOURCE_DIR}/drv/npu
                                              ${CMAKE_SOURCE_DIR}/proto)
