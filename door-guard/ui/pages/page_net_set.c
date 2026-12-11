@@ -331,18 +331,22 @@ static lv_obj_t *row_create(lv_obj_t *parent, const char *title,
 {
     lv_obj_t *row = dg_btn_create_light(parent, NULL, title);
     lv_obj_set_size(row, DG_SCREEN_W - 2 * DG_PAD, 96);
-    *val_out = NULL;
+    if (val_out)                     /* 纯入口行(WiFi 设置)不需要值标签 */
+        *val_out = NULL;
     /* 标示左对齐(2026-09-30 用户要求):dg_btn 的内容行默认整行居中,改靠左 */
     lv_obj_t *inner = lv_obj_get_child(row, 0);
     lv_obj_align(inner, LV_ALIGN_LEFT_MID, DG_PAD, 0);
     /* 值必须挂在 btn 上:内容行是 flex 容器,子对象会被流式布局摆到标题旁,
-     * lv_obj_align 被无视;作为 btn 的直接子对象才能右贴边 */
-    lv_obj_t *val = lv_label_create(row);
-    lv_obj_set_style_text_font(val, DG_FONT_CN, 0);
-    lv_obj_set_style_text_color(val, DG_COL_TEXT(), 0);
-    lv_obj_set_style_text_color(val, DG_COL_BG(), LV_STATE_PRESSED);
-    lv_obj_align(val, LV_ALIGN_RIGHT_MID, -12, 0);
-    *val_out = val;
+     * lv_obj_align 被无视;作为 btn 的直接子对象才能右贴边。纯入口行
+     * (val_out=NULL,如 WiFi 设置)不建值标签,否则会露出默认文本 "Text" */
+    if (val_out) {
+        lv_obj_t *val = lv_label_create(row);
+        lv_obj_set_style_text_font(val, DG_FONT_CN, 0);
+        lv_obj_set_style_text_color(val, DG_COL_TEXT(), 0);
+        lv_obj_set_style_text_color(val, DG_COL_BG(), LV_STATE_PRESSED);
+        lv_obj_align(val, LV_ALIGN_RIGHT_MID, -12, 0);
+        *val_out = val;
+    }
     return row;
 }
 

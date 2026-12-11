@@ -698,17 +698,25 @@ static void handle_network_get(struct mg_connection *c, struct mg_http_message *
     cJSON_Delete(root);
 }
 
-/* 应用放在独立线程:net_cfg_apply 内部 system()(dhcpcd 交互)会阻塞秒级,
- * 决不能占住 loop;先睡 300ms 让 200 响应(乃至旧地址上最后的包)先出门。
- * notify_ui=true(设备端屏幕发起)时额外发 EV_NET_CFG_RESULT 供屏幕弹窗回执 */
+/* 应用放在常驻 worker(启动期建一次):net_cfg_apply 内部 system()(dhcpcd
+ * 交互)会阻塞秒级,决不能占住 loop;先睡 300ms 让 202 响应(乃至旧地址上
+ * 最后的包)先出门。**运行时不再 pthread_create**——板上实测运行时建线程
+ * 会崩在 libc(WiFi join 同款栈:handle_*→pthread_create→SIGSEGV),这是
+ * 硬约束。notify_ui=true(设备端屏幕发起)时额外发 EV_NET_CFG_RESULT 回执 */
 typedef struct {
     net_cfg_req_t cfg;
     bool notify_ui;
 } net_apply_job_t;
 
-static void *apply_worker(void *arg)
+#define NET_APPLY_Q_MAX 4
+static net_apply_job_t s_naq[NET_APPLY_Q_MAX];
+static int s_naq_head, s_naq_tail;
+static pthread_mutex_t s_naq_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_naq_cv = PTHREAD_COND_INITIALIZER;
+static bool s_naq_started;
+
+static void net_apply_run(const net_apply_job_t *job)
 {
-    net_apply_job_t *job = arg;
     const net_cfg_req_t *r = &job->cfg;
     usleep(300 * 1000);
 
@@ -718,7 +726,7 @@ static void *apply_worker(void *arg)
         DG_LOGW(TAG, "网络配置应用失败(%d),配置仍已持久化", rc);
     } else {
         /* 广播新地址:WS 推送、NTP 补同步、mDNS 重通告(mdns 自轮询)都挂
-         * 在这条事件上;apply_worker 是独立线程,publish 线程安全 */
+         * 在这条事件上;worker 线程,publish 线程安全 */
         ev_net_addr_t ev;
         memset(&ev, 0, sizeof(ev));
         snprintf(ev.ifname, sizeof(ev.ifname), "%s", got.ifname);
@@ -736,11 +744,24 @@ static void *apply_worker(void *arg)
         snprintf(res.ip, sizeof(res.ip), "%s", got.ip);
         EVENT_BUS_PUBLISH(EV_NET_CFG_RESULT, &res);
     }
-    free(job);
+}
+
+static void *net_apply_worker(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        pthread_mutex_lock(&s_naq_mu);
+        while (s_naq_head == s_naq_tail)
+            pthread_cond_wait(&s_naq_cv, &s_naq_mu);
+        net_apply_job_t job = s_naq[s_naq_tail];
+        s_naq_tail = (s_naq_tail + 1) % NET_APPLY_Q_MAX;
+        pthread_mutex_unlock(&s_naq_mu);
+        net_apply_run(&job);
+    }
     return NULL;
 }
 
-/* 公共入口:持久化 + 起应用线程。HTTP 与设备端事件两路共用。
+/* 公共入口:持久化 + 入队应用。HTTP 与设备端事件两路共用。
  * 返回 DG_OK = 已受理(异步应用);DG_ERR_PARAM = 地址不合法;
  * DG_ERR_IO = 持久化失败(不应用——应用了但存不下来,重启即回旧配置,
  * 与用户所见不符;原实现忽略 cfg_set/flush 返回值,落盘失败无人知晓) */
@@ -775,18 +796,17 @@ static int network_request(const net_cfg_req_t *r, bool notify_ui)
         return DG_ERR_IO;
     }
 
-    net_apply_job_t *job = malloc(sizeof(*job));
-    if (!job)
+    if (!s_naq_started)
         return DG_ERR_IO;
-    job->cfg = *r;
-    job->notify_ui = notify_ui;
-    pthread_t tid;
-    if (pthread_create(&tid, NULL, apply_worker, job) == 0) {
-        pthread_detach(tid);
-    } else {
-        free(job);                           /* 罕见:配置已存,提示手动重启生效 */
-        return DG_ERR_IO;
-    }
+    pthread_mutex_lock(&s_naq_mu);
+    int next = (s_naq_head + 1) % NET_APPLY_Q_MAX;
+    if (next == s_naq_tail)              /* 满:丢最旧(连续点击只保留最新意图) */
+        s_naq_tail = (s_naq_tail + 1) % NET_APPLY_Q_MAX;
+    s_naq[s_naq_head].cfg = *r;
+    s_naq[s_naq_head].notify_ui = notify_ui;
+    s_naq_head = next;
+    pthread_cond_signal(&s_naq_cv);
+    pthread_mutex_unlock(&s_naq_mu);
     return DG_OK;
 }
 
@@ -2932,6 +2952,16 @@ int web_server_start(void)
     s_subs[s_sub_cnt++] = event_bus_subscribe(EV_NET_CFG_SET, on_net_cfg_set, NULL);
 
     web_stream_start();                      /* 监控推流(配置可屏蔽,失败不拦 web) */
+    /* 网络配置应用 worker:启动期建一次,运行时零创建(板测 libc 崩点规避) */
+    if (!s_naq_started) {
+        pthread_t tid;
+        if (pthread_create(&tid, NULL, net_apply_worker, NULL) == 0) {
+            pthread_detach(tid);
+            s_naq_started = true;
+        } else {
+            DG_LOGE(TAG, "网络应用 worker 创建失败,应用配置将不可用");
+        }
+    }
     netcore_post(web_setup, NULL);           /* 监听注册在 loop 线程执行 */
     publish_web_state();
     return DG_OK;
