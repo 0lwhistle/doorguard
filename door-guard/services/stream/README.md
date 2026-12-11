@@ -24,10 +24,16 @@ services/stream/
   上限 4/快照拉取契约不变),web_server.c 零改动
 - 测试 `tests/test_stream.c`:门面全链 + core 直测(fake sink 聚合记账/BUSY)
 
-## P2 计划要点(拍板决议见计划 v2)
+## P2 落地要点(12-12,拍板决议全并入)
 
-- dlopen 边界:libgstrtspserver 缺席→rtsp 能力降级无效+WARN,应用照常加载
-- 相机模块 s_dbuf_requested 锁存→计数式(订阅归零旋转即停)
-- dmabuf 帧必须 mmap→立即 memcpy→编码私有副本(禁零拷贝 wrap mmap 指针)
-- 鉴权 fail-closed(口令未配=拒绝起听)、客户端上限 2、默认关
-- 20fps@720p,分辨率跟随预览源不降档
+- **帧源**:camera_latest_dmabuf → mmap→memcpy 进 3 槽帧环(S2 硬规则;E1 实测
+  无需 DMA_BUF_IOCTL_SYNC,拷贝 0.9ms/帧)→ wrapped_full 投 appsrc;
+  mpph264enc 吃系统内存 NV12(板上试管实测)
+- **鉴权**:basic(admin/口令)fail-closed——口令未配=拒绝起听;token=
+  media-factory-access;走 auth_add_basic(板 1.22 无 scope 类符号,strings 实测)
+- **加载边界(M2)**:libgstrtspserver dlsym 18 符号,库缺席→UNSUPPORTED 降级,
+  应用照常加载;核心 gst+gstapp 直链(v4 rootfs 现役)
+- **S3 计数**:camera 锁存改 atomic 计数,latest_dmabuf 变纯读取;dg_preview
+  三处配对声明;rtsp sink 经 on_viewers 跨零回调配对 request——订阅归零旋转即停
+- **per-client 上限 2**:server client-connected 强制 close 超编连接
+- 20fps@720p,幅面由 DG_CAM_ROT 推,码率键 rtsp.bitrate_kbps

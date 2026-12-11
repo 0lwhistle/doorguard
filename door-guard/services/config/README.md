@@ -64,6 +64,13 @@ MQTT 通道(json-only;细则见 services/mqtt/README.md):`mqtt.enabled`(false)�
 `audio.device`(default)、`audio.volume`(80)、`audio.prompt_dir`
 (/userdata/doorguard/audio)。后端打不开自动降级静默——硬件未接入不算故障。
 
+RTSP 推流(json-only;细则见 services/stream/README.md,2026-12-11 翻案重启):
+`rtsp.enabled`(**false,安全基线拍板默认关**)、`rtsp.port`(8554,1024~65535,
+撞 web_port 自动错位)、`rtsp.password`(空;**fail-closed:enabled=true 但
+口令空=拒绝起听**;basic 鉴权用户名恒 admin)、`rtsp.bitrate_kbps`(4096,
+256~16384)。另有库级降级:rootfs 缺 libgstrtspserver 时置 1 仅 WARN 不起听
+(应用照常加载)。
+
 default.json 不再收录 HAL 硬件参数(相机分辨率/旋转等走环境变量,见
 `modules/camera/README.md`);本模块忽略未知键。
 
