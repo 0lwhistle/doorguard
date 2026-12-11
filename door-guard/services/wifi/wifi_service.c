@@ -514,8 +514,9 @@ static bool status_is_scanning(const char *raw)
 /* SCAN 命令只表示"已排队",扫描在 supplicant 内部异步跑;立刻读
  * scan_results 拿到的是上一轮结果(甚至空),用户会以为"重新扫描没生效"。
  * 这里等状态离开 SCANNING 再取结果:先最多 1s 等它进入 SCANNING(短扫
- * 可能已直接结束),进入后最多再等 5s。返回 false = 超时(仍取结果,
- * 但事件标 ok=false,让 UI 明确提示而不是展示旧列表)。 */
+ * 可能已直接结束),进入后最多再等 6s。返回 false = 超时/status 失败,
+ * 本次扫描按失败上报(事件 ok=false),UI 弹失败提示;旧结果保留但不冒充
+ * 新扫描(do_scan 只在 ok 时 parse)。 */
 static bool wait_scan_finish(void)
 {
     struct timespec ts;
