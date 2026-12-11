@@ -987,8 +987,14 @@ static void handle_wifi_join(struct mg_connection *c, struct mg_http_message *hm
     }
     const cJSON *jssid = cJSON_GetObjectItemCaseSensitive(req, "ssid");
     const cJSON *jpsk = cJSON_GetObjectItemCaseSensitive(req, "psk");
-    const char *ssid = cJSON_IsString(jssid) ? jssid->valuestring : "";
-    const char *psk = cJSON_IsString(jpsk) ? jpsk->valuestring : "";
+    /* 先拷栈副本再释放 req——ssid/psk 指向 cJSON 内存,删后即悬空
+     * (2026-12-12 板上 rc=139 实证:spawn 在 Delete 之后 = UAF) */
+    char ssid[33] = "", psk[64] = "";
+    if (cJSON_IsString(jssid))
+        snprintf(ssid, sizeof(ssid), "%s", jssid->valuestring);
+    if (cJSON_IsString(jpsk))
+        snprintf(psk, sizeof(psk), "%s", jpsk->valuestring);
+    cJSON_Delete(req);
     bool bad = false;
     char msg[64] = "";
     size_t plen = strlen(psk);
@@ -999,7 +1005,6 @@ static void handle_wifi_join(struct mg_connection *c, struct mg_http_message *hm
         bad = true;
         snprintf(msg, sizeof(msg), "WPA 密码须 8~63 字符;开放网络留空");
     }
-    cJSON_Delete(req);
     if (bad) {
         json_msg(c, 400, msg);
         return;
