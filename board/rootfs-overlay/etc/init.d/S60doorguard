@@ -43,6 +43,16 @@ log() { echo "$(date '+%F %T') $*" >>"$LOG"; }
 # last_ip,下次以 -r 请求同址对抗漂移。-9 杀(不给机会发 RELEASE/删地址;
 # 断电重启本来也没有 ifdown)。S60 在 S41 之后跑,治理结果即开机终态。
 net_govern() {
+    # 2026-12-11 自建 buildroot 固件(v4,wifi)的网络栈变了:interfaces.d 只挂
+    # wlan0(ifupdown 起 wpa_supplicant),eth0/wlan0 的 DHCP 全归 S41 dhcpcd
+    # 主模式独管,系统里没有 ifup 起的 udhcpc——老固件的双客户端互踢病理不
+    # 存在,本函数的 killall dhcpcd 会误杀 wlan0 的 DHCP 管理链。用「在跑的
+    # udhcpc」区分两代固件:老固件 S40 ifup 必起 busybox udhcpc 才需要治理;
+    # 新固件无 udhcpc,直接跳过(eth0 插线也由 dhcpcd 自动接管,单客户端)
+    if ! pidof udhcpc >/dev/null 2>&1; then
+        log "网络治理:未发现 udhcpc 客户端(dhcpcd 主模式栈),跳过"
+        return 0
+    fi
     if [ -f /var/run/dhcpcd/pid ]; then
         kill -9 "$(cat /var/run/dhcpcd/pid)" 2>/dev/null
         rm -f /var/run/dhcpcd/pid
