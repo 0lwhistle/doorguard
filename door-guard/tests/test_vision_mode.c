@@ -64,7 +64,9 @@ int main(void)
     DG_CHECK(storage_init(db, key) == DG_OK);
     cfg_load(NULL, NULL);
 
-    DG_CHECK(access_service_start() == DG_OK);
+    /* access 的 FSM 心跳会周期派生视觉模式;第 1/2 节测的是 vision 直连
+     * API,先不启动 access,避免「刚 set IDLE 就被第一条心跳刷回 1:N」
+     * 的时序竞态(2026-12-12 验收复跑第 7 次复现的 flake) */
     DG_CHECK(vision_service_start() == DG_OK);
     /* 后端:测试构建里编入的是 sim(装配层在 main.c 注册,测试自己注册) */
     extern const vision_backend_ops_t vision_backend_sim;
@@ -126,6 +128,9 @@ int main(void)
     adm.face_vec_len = 16;
     DG_CHECK(db_user_set_password(&adm, "888888") == DG_OK);
     DG_CHECK(db_user_add(&adm) == DG_OK);
+
+    /* 第 1/2 节结束,启动 access:FSM 心跳从这里开始参与派生 */
+    DG_CHECK(access_service_start() == DG_OK);
 
     /* 普通态:1:N(先让 access 心跳把模式刷回基线) */
     DG_CHECK(wait_mode(DG_VMODE_DETECT_1N, 2000) == DG_VMODE_DETECT_1N);

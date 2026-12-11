@@ -504,11 +504,21 @@ static void parse_scan_results(char *raw)
 /* wpa_cli status 原始输出是否仍处于扫描中(纯函数,test_wifi W4) */
 static bool status_is_scanning(const char *raw)
 {
-    const char *p = raw ? strstr(raw, "wpa_state=") : NULL;
-    if (!p || strncmp(p + 10, "SCANNING", 8) != 0)
+    if (!raw)
         return false;
-    char tail = p[18];
-    return tail == '\0' || tail == '\n' || tail == '\r';   /* 防 SCANNINGX */
+    /* 必须锚定行首:SSID 本身可以叫 "wpa_state=SCANNING",裸 strstr 会把
+     * ssid= 行里的子串当成状态行(误等 6s 后把扫描判失败) */
+    const char *p = raw;
+    while ((p = strstr(p, "wpa_state=")) != NULL) {
+        if ((p == raw || p[-1] == '\n') &&
+            strncmp(p + 10, "SCANNING", 8) == 0) {
+            char tail = p[18];
+            if (tail == '\0' || tail == '\n' || tail == '\r')
+                return true;             /* 防 SCANNINGX */
+        }
+        p += 10;
+    }
+    return false;
 }
 
 /* SCAN 命令只表示"已排队",扫描在 supplicant 内部异步跑;立刻读

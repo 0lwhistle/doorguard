@@ -185,7 +185,17 @@ function isSaved(ssid) {
 watch(
   () => props.info,
   (n) => {
-    if (n && n.net_if === 'wifi')
+    /* wifi 与 auto 都显示 WiFi 面板,二者都要加载数据(2026-12-12) */
+    if (n && n.net_if !== 'eth')
+      loadWifi()
+  },
+)
+/* 用户在表单里刚切到 WiFi/自动时,props.info 仍是上次保存的族——立即拉
+ * 一次,否则面板会空着显示“未连接/无已存网络”直到手动扫描 */
+watch(
+  () => form.net_if,
+  (v) => {
+    if (v !== 'eth')
       loadWifi()
   },
 )

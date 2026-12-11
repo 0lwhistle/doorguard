@@ -593,6 +593,12 @@ static void detail_ok_click(lv_event_t *e)
         cb(ud);
 }
 
+static void detail_cancel_click(lv_event_t *e)
+{
+    (void)e;
+    dg_popup_close();                    /* 取消:不触发 on_ok */
+}
+
 void dg_popup_detail(const char *title, const char *body, bool danger,
                      void (*on_ok)(void *), void *ud)
 {
@@ -607,9 +613,22 @@ void dg_popup_detail(const char *title, const char *body, bool danger,
     }
     s_detail.on_ok = on_ok;
     s_detail.ud = ud;
-    lv_obj_t *ok = danger ? dg_btn_create_danger(card, LV_SYMBOL_OK, _("确定"))
-                          : dg_btn_create(card, LV_SYMBOL_OK, _("确定"));
-    lv_obj_set_size(ok, 240, 80);
+
+    /* 破坏性确认必须有取消路径:只给「确定」等于把用户关进单行道 */
+    lv_obj_t *ops = lv_obj_create(card);
+    lv_obj_remove_style_all(ops);
+    lv_obj_set_size(ops, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(ops, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(ops, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_clear_flag(ops, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *ok = danger ? dg_btn_create_danger(ops, LV_SYMBOL_OK, _("确定"))
+                          : dg_btn_create(ops, LV_SYMBOL_OK, _("确定"));
+    lv_obj_set_size(ok, 200, 80);
     lv_obj_add_event_cb(ok, detail_ok_click, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *cancel = dg_btn_create_light(ops, NULL, _("取消"));
+    lv_obj_set_size(cancel, 200, 80);
+    lv_obj_add_event_cb(cancel, detail_cancel_click, LV_EVENT_CLICKED, NULL);
     DG_LOGI("[POPUP]", "detail: %s", title);
 }

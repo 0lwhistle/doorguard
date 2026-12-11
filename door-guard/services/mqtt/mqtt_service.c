@@ -148,10 +148,22 @@ static void json_sanitize(char *dst, size_t cap, const char *src)
 
 /* ---- loop 线程:发布与连接 ---- */
 
-/* 全限定主题:<prefix>/<suffix> */
+/* 全限定主题:<prefix>/<suffix>
+ * 手写有界拼接而非 snprintf("%s/%s"):后者在 cap 小于 prefix+suffix 时
+ * 被 -Wformat-truncation 判为可能截断(干净构建 3 条告警);这里逐段
+ * 限长,截断也保证 NUL 结尾 */
 static void topic_full(char *out, size_t cap, const char *suffix)
 {
-    snprintf(out, cap, "%s/%s", s_prefix, suffix);
+    if (!out || cap == 0)
+        return;
+    size_t n = strnlen(s_prefix, cap - 1);
+    memcpy(out, s_prefix, n);
+    out[n] = '\0';
+    if (n + 1 < cap)
+        out[n++] = '/';
+    size_t m = strnlen(suffix, cap - 1 - n);
+    memcpy(out + n, suffix, m);
+    out[n + m] = '\0';
 }
 
 /* 只在 loop 线程调用(连接在手) */

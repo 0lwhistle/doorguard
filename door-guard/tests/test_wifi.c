@@ -117,6 +117,11 @@ static void t_status_scanning(void)
     DG_CHECK(!status_is_scanning("wpa_state=SCANNINGX\n"));   /* 前缀近似不算 */
     DG_CHECK(!status_is_scanning(NULL));
     DG_CHECK(!status_is_scanning(""));
+
+    /* 行首锚定:SSID 叫 "wpa_state=SCANNING" 时,ssid= 行里的子串不得冒充状态 */
+    DG_CHECK(!status_is_scanning("ssid=wpa_state=SCANNING\nwpa_state=COMPLETED\n"));
+    DG_CHECK(status_is_scanning("wpa_state=SCANNING\nssid=wpa_state=COMPLETED\n"));
+    DG_CHECK(status_is_scanning("\nwpa_state=SCANNING\n"));
 }
 
 int main(void)
