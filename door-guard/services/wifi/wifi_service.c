@@ -215,6 +215,72 @@ static void push_store(void)
     pthread_mutex_unlock(&s_mu);
 }
 
+/* get_network 输出去引号(wpa_cli 回 "值" 形态;空串原样) */
+static void unquote(char *s)
+{
+    size_t n = strlen(s);
+    if (n >= 2 && s[0] == '"' && s[n - 1] == '"')
+    {
+        memmove(s, s + 1, n - 2);
+        s[n - 2] = '\0';
+    }
+    s[strcspn(s, "\r\n")] = '\0';
+}
+
+/* 首次运行迁移(2026-12-12 板上实战教训):存储文件不存在=升级/首刷后
+ * 第一次跑——若直接 push_store 清运行态块,supplicant 里出厂 conf 的网络
+ * 会被清到零,设备当场断网(实测 150717 被清,串口救援)。故先把 conf 现有
+ * 网络导入存储,再走统一 push;存储文件已存在(哪怕 0 条)=用户态权威,
+ * conf 块照常被 push 取代 */
+static void first_run_import(void)
+{
+    struct stat sb;
+    if (stat(STORE_PATH, &sb) == 0)
+        return;
+
+    cJSON *arr = cJSON_CreateArray();
+    char out[CMD_OUT_MAX];
+    if (run_wpa_cli((char *[]){"list_networks", NULL}, out, sizeof(out)) == DG_OK)
+    {
+        char *line = strtok(out, "\n");      /* 首行=表头 */
+        while ((line = strtok(NULL, "\n")))
+        {
+            char *end = NULL;
+            long id = strtol(line, &end, 10);
+            if (end == line)
+                continue;
+            char idbuf[16];
+            snprintf(idbuf, sizeof(idbuf), "%ld", id);
+            char ssid[33] = "", psk[64] = "";
+            char o2[CMD_OUT_MAX];
+            if (run_wpa_cli((char *[]){"get_network", idbuf, "ssid", NULL},
+                            o2, sizeof(o2)) == DG_OK)
+            {
+                snprintf(ssid, sizeof(ssid), "%s", o2);
+                unquote(ssid);
+            }
+            if (run_wpa_cli((char *[]){"get_network", idbuf, "psk", NULL},
+                            o2, sizeof(o2)) == DG_OK)
+            {
+                snprintf(psk, sizeof(psk), "%s", o2);
+                unquote(psk);
+            }
+            if (ssid[0])
+            {
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddStringToObject(o, "ssid", ssid);
+                cJSON_AddStringToObject(o, "psk", psk);
+                cJSON_AddItemToArray(arr, o);
+            }
+        }
+    }
+    int n = cJSON_GetArraySize(arr);
+    if (n > 0)
+        store_save(arr);
+    cJSON_Delete(arr);
+    DG_LOGI(TAG, "首次运行迁移:从 supplicant 导入 %d 条网络到存储", n);
+}
+
 /* ---- 扫描(worker 线程) ---- */
 
 /* scan_results 行解析:bssid\tfreq\tsignal\tflags\tssid(rest,可含制表符)
@@ -301,6 +367,7 @@ int wifi_service_start(void)
     s_scan_n = 0;
     pthread_mutex_unlock(&s_mu);
 
+    first_run_import();
     push_store();
     DG_LOGI(TAG, "WiFi 管理就绪(存储已推送 supplicant)");
     return DG_OK;
