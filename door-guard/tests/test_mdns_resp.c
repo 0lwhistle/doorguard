@@ -75,7 +75,7 @@ int main(void)
     /* 沙箱 cfg:主机名 dgtest(应答器启动时读 device_config) */
     char dir[64], db[128], key[128];
     snprintf(dir, sizeof(dir), "/tmp/dg_mdns_%d", (int)getpid());
-    char cmd[128];
+    char cmd[192];
     snprintf(cmd, sizeof(cmd), "rm -rf %s && mkdir -p %s", dir, dir);
     if (system(cmd) != 0)
         exit(1);

@@ -81,7 +81,7 @@ int main(void)
     /* 内存态 cfg + ntp_server=127.0.0.1(数值主机免 DNS) */
     char dir[64];
     snprintf(dir, sizeof(dir), "/tmp/dg_ntp_%d", (int)getpid());
-    char cmd[128];
+    char cmd[192];
     snprintf(cmd, sizeof(cmd), "rm -rf %s && mkdir -p %s", dir, dir);
     if (system(cmd) != 0)
         exit(1);
