@@ -15,7 +15,7 @@
 | 应用 | door-guard **v1.0.1-84-g258f156**(md5 0ed25b05)运行于槽 B;四模型 rknn 视觉链就绪;预览 28-30fps |
 | 数据 | **空库 0 用户 + web 默认 admin**(12-11 v4 重刷后,用户拍板「配置我到时候再做」;模组 3 条旧指纹已按 0/N 口径去孤儿清空) |
 | OTA | 公网雨云主用+内网备用双通道(权威=DEV_HANDBOOK §7.4/§7.5);TLS 待办 |
-| 测试 | ctest 静态注册 55(以 AUTHORITY 注册表行与 `ctest -N` 实跑为准) |
+| 测试 | ctest 静态注册 56(以 AUTHORITY 注册表行与 `ctest -N` 实跑为准) |
 | 硬件 | IMX415 相机(driver bound)/AS608 桌面指纹模组/继电器 GPIO0_A0;IC 读卡已放弃(11-18 拍板) |
 | 编译 | door-guard 应用=WSL `~/dg-toolchain`(dg-build);固件/内核/Qt=homeserver `/mnt/build/src/k7-official-sdk`(k7-custom 分支,权威=k7-kernel-dev 技能) |
 
@@ -109,7 +109,7 @@ door-guard/
 ├── models/         视觉模型清单(README+sha256;**二进制不入库**,板上放
 │                   /userdata/doorguard/models)
 ├── tools/          npu_probe(模型探针)、rknn_det_test / rknn_rec_test(离线对拍)
-├── tests/          ctest 静态注册 **55**(36 dg_add_test+16 add_test+3 demo,
+├── tests/          ctest 静态注册 **56**(36 dg_add_test+17 add_test+3 demo,
 │                   宿主 gcc;以 `ctest -N` 实跑为准)
 ├── sim/            PC 模拟器素材
 └── configs/        default.json 模板 + 设备 /userdata/doorguard/cur_config.json(现用)

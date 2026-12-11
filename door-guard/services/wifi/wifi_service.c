@@ -23,6 +23,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <cJSON.h>
@@ -517,8 +518,14 @@ static bool status_is_scanning(const char *raw)
  * 但事件标 ok=false,让 UI 明确提示而不是展示旧列表)。 */
 static bool wait_scan_finish(void)
 {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    long deadline = ts.tv_sec * 1000 + ts.tv_nsec / 1000000 + 6000;
     bool saw_scanning = false;
-    for (int i = 0; i < 30; i++) {       /* 30 × 200ms = 6s 上限 */
+    for (int i = 0;; i++) {              /* 墙钟 6s 上限,不受单次 status 耗时放大 */
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        if (ts.tv_sec * 1000 + ts.tv_nsec / 1000000 >= deadline)
+            return false;
         char st[CMD_OUT_MAX];
         if (run_wpa_cli((char *[]){"status", NULL}, st, sizeof(st)) != DG_OK)
             return false;
@@ -529,7 +536,6 @@ static bool wait_scan_finish(void)
         }
         usleep(200 * 1000);
     }
-    return false;
 }
 
 static void do_scan(void)
