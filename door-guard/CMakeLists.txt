@@ -340,6 +340,7 @@ if(NOT DG_SIM AND NOT DG_BUILD_TESTS)
     # dma-heap 读一致性探针(板上跑,P2 E1 实验;RTSP sink 帧源判定依据):
     # 停 S60doorguard 后跑,应用独占 /dev/video51。判读见文件头注
     add_executable(dmabuf_probe tools/dmabuf_probe.c)
+    target_include_directories(dmabuf_probe PRIVATE ${CMAKE_SOURCE_DIR}/modules/camera)
     target_link_libraries(dmabuf_probe PRIVATE dg_camera dg_timeutil dg_log)
 
     add_library(dg_npu STATIC drv/npu/npu_model.c drv/npu/npu_pre.c)
