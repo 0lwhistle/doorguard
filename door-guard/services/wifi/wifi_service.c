@@ -353,13 +353,15 @@ static void first_run_import(void)
             if (run_wpa_cli((char *[]){"get_network", idbuf, "ssid", NULL},
                             o2, sizeof(o2)) == DG_OK)
             {
-                snprintf(ssid, sizeof(ssid), "%s", o2);
+                strncpy(ssid, o2, sizeof(ssid) - 1);   /* 有界拷贝消告警 */
+                ssid[sizeof(ssid) - 1] = '\0';
                 unquote(ssid);
             }
             if (run_wpa_cli((char *[]){"get_network", idbuf, "psk", NULL},
                             o2, sizeof(o2)) == DG_OK)
             {
-                snprintf(psk, sizeof(psk), "%s", o2);
+                strncpy(psk, o2, sizeof(psk) - 1);
+                psk[sizeof(psk) - 1] = '\0';
                 unquote(psk);
             }
             if (ssid[0])
@@ -464,7 +466,8 @@ static void parse_scan_results(char *raw)
             continue;
         }
         wifi_scan_item_t *o = &s_scan_items[s_scan_n++];
-        snprintf(o->ssid, sizeof(o->ssid), "%s", ussid);
+        strncpy(o->ssid, ussid, sizeof(o->ssid) - 1);  /* 有界拷贝消告警 */
+        o->ssid[sizeof(o->ssid) - 1] = '\0';
         snprintf(o->signal, sizeof(o->signal), "%s", signal);
         o->locked = locked;
     }
