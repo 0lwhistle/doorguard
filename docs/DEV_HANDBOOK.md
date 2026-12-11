@@ -280,8 +280,13 @@ RK_UPDATE=y ./build.sh firmware # 打包 update.img
   cur_config 为准,排障时两边都要看
   eth0 无线缆由 dhcpcd 待命;net_cfg 开机按 cur_config.json → default.json 的
   network 段应用(现无覆盖,出厂 dhcp)。2026-09-27 之前的「Windows ICS 纯静态、
-  切 DHCP 必失联」约束已随环境切换作废;net_cfg 静态应用路径已随选口规则修复
-  具备 v4 兼容性(2026-12-11,web 改静态可先试,出问题 ssh 直连按 dhcpcd.conf 恢复)
+  切 DHCP 必失联」约束已随环境切换作废。**UI/web 配网 × v4 已实测(2026-12-11 受控
+  往返,同 IP 静态→切回 DHCP)**:①静态路径全链通——`[NETCFG] 应用网络配置(static
+  wlan0)` 选口修复实证生效(旧规则会选 eth0)、dhcpcd -x 正确移出管理、地址/持久化/
+  回读全对,ssh 同 IP 全程不断;②**语义冲突(非 bug,双事实源固有)**:UI 切"DHCP"
+  后 `dhcpcd -n` 重新纳管 wlan0,dhcpcd 会按 /etc/dhcpcd.conf 的 wlan0 static 块把
+  地址重新钉回 192.168.2.50(reason=STATIC)——UI 显示 DHCP 模式但实际地址被固件
+  配置钉死;想要真 DHCP 须先移除 dhcpcd.conf 的静态块,想要静态则现状自洽
 
 ### 7.3 板上 UI 走查环境(2026-09-28 实测定版)
 
