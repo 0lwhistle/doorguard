@@ -319,6 +319,7 @@ typedef struct {
 /** EV_NET_CFG_SET:设备端屏幕发起的网络配置(与 web POST /api/network 同一落地) */
 typedef struct {
     bool is_static;                       /**< false = DHCP */
+    char net_if[8];                       /**< 配置目标网卡族:"auto"(缺省)/"eth"/"wifi" */
     char ip[16];
     char mask[16];
     char gw[16];                          /**< 空串 = 不下发默认路由 */

@@ -674,6 +674,8 @@ static void network_json(cJSON *root)
     cJSON_AddBoolToObject(root, "have_ip", a.have_ip);
     cJSON_AddBoolToObject(root, "online", net_info_is_online());
     cJSON_AddStringToObject(root, "mode", mode);
+    cJSON_AddStringToObject(root, "net_if",
+                            (cfg && cfg->net_if[0]) ? cfg->net_if : "auto");
     if (cfg && strcmp(mode, "static") == 0) {
         cJSON *conf = cJSON_AddObjectToObject(root, "configured");
         cJSON_AddStringToObject(conf, "ip", cfg->net_ip);
@@ -749,6 +751,9 @@ static int network_request(const net_cfg_req_t *r, bool notify_ui)
     /* 先持久化再应用:应用失败(接口暂不可用)配置仍在,重启/插线后由
      * 开机装配或再次手动应用接管 */
     int rc = cfg_set_str("net_mode", r->is_static ? "static" : "dhcp");
+    if (rc == DG_OK)
+        rc = cfg_set_str("net_if",
+                         r->net_if[0] ? r->net_if : "auto");
     if (rc == DG_OK && r->is_static) {
         if ((rc = cfg_set_str("net_ip", r->ip)) == DG_OK)
             rc = cfg_set_str("net_mask", r->mask);
@@ -792,6 +797,8 @@ static int on_net_cfg_set(const event_t *e, void *ud)
     net_cfg_req_t r;
     memset(&r, 0, sizeof(r));
     r.is_static = req->is_static;
+    snprintf(r.net_if, sizeof(r.net_if), "%s",
+             req->net_if[0] ? req->net_if : "auto");
     snprintf(r.ip, sizeof(r.ip), "%s", req->ip);
     snprintf(r.mask, sizeof(r.mask), "%s", req->mask);
     snprintf(r.gw, sizeof(r.gw), "%s", req->gw);
@@ -834,6 +841,15 @@ static void handle_network_set(struct mg_connection *c, struct mg_http_message *
     } else {
         cJSON_Delete(req);
         json_msg(c, 400, "mode 应为 dhcp 或 static");
+        return;
+    }
+    const cJSON *jif = cJSON_GetObjectItemCaseSensitive(req, "net_if");
+    if (cJSON_IsString(jif))
+        snprintf(r.net_if, sizeof(r.net_if), "%s", jif->valuestring);
+    if (r.net_if[0] && strcmp(r.net_if, "auto") != 0 &&
+        strcmp(r.net_if, "eth") != 0 && strcmp(r.net_if, "wifi") != 0) {
+        cJSON_Delete(req);
+        json_msg(c, 400, "net_if 应为 auto/eth/wifi");
         return;
     }
     if (net_cfg_validate(&r) != DG_OK) {

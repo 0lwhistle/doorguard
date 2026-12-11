@@ -20,7 +20,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['apply', 'refresh'])
 
-const form = reactive({ mode: 'dhcp', ip: '', netmask: '', gateway: '' })
+const form = reactive({ mode: 'dhcp', net_if: 'auto', ip: '', netmask: '', gateway: '' })
 const touched = reactive({ ip: false, netmask: false, gateway: false })
 let edited = false                /* 用户动过表单后,轮询回填不得再覆盖输入 */
 
@@ -32,6 +32,7 @@ watch(
   (n) => {
     if (!n || edited) return
     form.mode = n.mode === 'static' ? 'static' : 'dhcp'
+    form.net_if = n.net_if || 'auto'
     const conf = n.configured || {}
     const pick = (v) => (v && v !== '0.0.0.0' ? v : '')
     form.ip = ipv4Pad(pick(conf.ip) || (n.have_ip ? pick(n.ip) : ''))
@@ -102,6 +103,7 @@ function markTouched() {
 function applyPayload() {
   return {
     mode: form.mode,
+    net_if: form.net_if,
     ip: ipv4Normalize(form.ip),
     netmask: ipv4Normalize(form.netmask),
     gateway: form.gateway === '' ? '' : ipv4Normalize(form.gateway),
@@ -145,6 +147,19 @@ defineExpose({ markTouched, form, canApply })
         </label>
         <label :class="{ active: form.mode === 'static' }">
           <input type="radio" value="static" v-model="form.mode" /> 静态地址
+        </label>
+      </div>
+
+      <!-- 网卡族选择(2026-12-12):配置目标显式化,从源头避免多网卡选口冲突 -->
+      <div class="mode">
+        <label :class="{ active: form.net_if === 'eth' }">
+          <input type="radio" value="eth" v-model="form.net_if" /> 有线网口
+        </label>
+        <label :class="{ active: form.net_if === 'wifi' }">
+          <input type="radio" value="wifi" v-model="form.net_if" /> WiFi
+        </label>
+        <label :class="{ active: form.net_if === 'auto' }">
+          <input type="radio" value="auto" v-model="form.net_if" /> 自动
         </label>
       </div>
 

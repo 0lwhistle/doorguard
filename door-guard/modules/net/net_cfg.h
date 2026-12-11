@@ -24,9 +24,10 @@
 extern "C" {
 #endif
 
-/** 一次配置请求(mode + 三地址;gw 空串 = 不下发默认路由) */
+/** 一次配置请求(网卡族 + mode + 三地址;gw 空串 = 不下发默认路由) */
 typedef struct {
-    bool is_static;                       /**< false = 回 DHCP */
+    bool is_static;                       /**< false = DHCP */
+    char net_if[8];                       /**< 目标网卡族:"auto"(缺省)/"eth"/"wifi" */
     char ip[16];
     char mask[16];
     char gw[16];
@@ -48,6 +49,14 @@ int net_cfg_validate(const net_cfg_req_t *r);
  */
 int net_cfg_rank_pick(const char (*names)[16], const unsigned *flags,
                       size_t n, const char *def_owner);
+
+/**
+ * 网卡族匹配(纯函数,宿主可测;pick_ifname 的族过滤核心):
+ * family="auto"/NULL/空串 → 全候选通过;"eth" → eth*;"wifi" → 仅 wlan0
+ * (wlan1 是 Seekwave 的 p2p 副口,永不做配置目标);其他族值 → 一律不匹配
+ * (防御:未知值等效于过滤到空,apply 明确报错而不是静默回落)。
+ */
+bool net_cfg_if_matches(const char *name, const char *family);
 
 /**
  * 重复地址占用判定(纯函数,宿主可测;静态应用的多口同网段防护核心):

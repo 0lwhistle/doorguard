@@ -24,8 +24,8 @@
   | POST | `/api/login` | 否 | 账号+口令 → `{token,expires_in,user,pwd_default}`。会话 TTL 用墙钟 time(NULL)(**有意例外**,2026-11-21 审定:绝对过期语义,NTP 步进会使步进前签发的会话立即过期需重登;登录风控锁定已用单调钟,见 web_auth.c) |
   | POST | `/api/logout` | token | 注销当前 token |
   | GET | `/api/device` | token | 版本(固件 git describe)/运行时长(读 `/proc/uptime`)/用户数/日志数/IP/接口名/mDNS 名与地址/账号/默认口令标记/NTP 状态/库占用与分区余量/指纹两侧数量不一致标记 `fp_mismatch`(2026-11-21:fp_provider 置位,数量恢复一致自动清 false) |
-  | GET | `/api/network` | token | 网络配置快照:`{ifname,ip,netmask,gateway,have_ip,online,mode,configured?}`——实际地址来自 net_info,**未拿到统一 `0.0.0.0`**;mode=dhcp/static(持久化配置),静态时附 `configured`(期望值) |
-  | POST | `/api/network` | token | 应用网络配置:`{mode:"dhcp"}` 或 `{mode:"static",ip,netmask,gateway(可空)}`。校验(点分/连续掩码)→ 持久化 cfg → 回 **202** → 后台线程应用(net_cfg_apply,system 与 dhcpcd 协调);完成后经 WebSocket `net` 事件推新地址。改 IP 会切走本连接,前端必须提示用新地址重访 |
+  | GET | `/api/network` | token | 网络配置快照:`{ifname,ip,netmask,gateway,have_ip,online,mode,net_if,configured?}`——实际地址来自 net_info,**未拿到统一 `0.0.0.0`**;mode=dhcp/static(持久化配置),net_if=auto/eth/wifi(配置目标网卡族,2026-12-12),静态时附 `configured`(期望值) |
+  | POST | `/api/network` | token | 应用网络配置:`{mode:"dhcp",net_if?}` 或 `{mode:"static",net_if?,ip,netmask,gateway(可空)}`——`net_if`="auto"(缺省)/"eth"/"wifi",非法值回 400。校验(点分/连续掩码)→ 持久化 cfg → 回 **202** → 后台线程应用(net_cfg_apply,system 与 dhcpcd 协调);完成后经 WebSocket `net` 事件推新地址。改 IP 会切走本连接,前端必须提示用新地址重访 |
   | GET | `/api/logs` | token | `from,to,user_id,page,page_size(≤100)` 分页 JSON,字段与 access_logs 一致 |
   | POST | `/api/ntp` | token | 异步触发(202),结果经 WebSocket 回 |
   | POST | `/api/account` | token + 旧口令 | 改账号/口令,成功后**吊销全部会话** |
@@ -151,7 +151,10 @@ chrony 是持续 slew,SNTP 是一次步进,门禁场景接受步进(时间回拨
 
 ## 4. 网络配置(IP/掩码/网关,2026-09-27)
 
-- 配置键:cur_config.json(cfg 键 `network.net_mode`("dhcp" 默认 /"static")+ `net_ip`/`net_mask`/`net_gw`)
+- 配置键:cur_config.json(cfg 键 `network.net_mode`("dhcp" 默认 /"static")+ `net_if`
+  ("auto" 缺省/"eth"/"wifi",2026-12-12 配置目标网卡族显式化——pick_ifname 先按族
+  过滤再走三级选口,"wifi" 只认 wlan0(wlan1=p2p 副口排除),族内无候选明确报错
+  不静默回落)+ `net_ip`/`net_mask`/`net_gw`)
   (点分;gw 空串 = 不下发默认路由)。**配置 = 期望值**,实际地址永远以 net_info 读取为准
 - 应用:`modules/net/net_cfg`——静态先 `dhcpcd -x <if>` 释放租约并移出 dhcpcd 管理
   (否则 dhcpcd 会按租约周期覆盖手动地址),再 `ip addr add ip/plen` + `ip route replace default`;

@@ -396,11 +396,12 @@ void bridge_brightness(int32_t pct)
     EVENT_BUS_PUBLISH(EV_UI_BRIGHTNESS, &ev);
 }
 
-void bridge_net_cfg_set(bool is_static, const char *ip, const char *mask,
-                        const char *gw)
+void bridge_net_cfg_set(const char *net_if, bool is_static, const char *ip,
+                        const char *mask, const char *gw)
 {
     ev_net_cfg_set_t ev;
     memset(&ev, 0, sizeof(ev));
+    snprintf(ev.net_if, sizeof(ev.net_if), "%s", net_if ? net_if : "auto");
     ev.is_static = is_static;
     snprintf(ev.ip, sizeof(ev.ip), "%s", ip ? ip : "");
     snprintf(ev.mask, sizeof(ev.mask), "%s", mask ? mask : "");

@@ -256,5 +256,9 @@
   "指纹数量出错,建议清除所有指纹": "Fingerprint count mismatch, clearing all fingerprints is advised",
   "指纹数量不一致,已清除模组内指纹": "Fingerprint count mismatch; module templates cleared",
   "指纹数量不一致,已清除设备端指纹记录": "Fingerprint count mismatch; device records cleared",
-  "指纹模块读取异常,未校验指纹数量": "Fingerprint module read error; count not verified"
+  "指纹模块读取异常,未校验指纹数量": "Fingerprint module read error; count not verified",
+  "网卡选择": "Interface",
+  "有线网口": "Wired (Ethernet)",
+  "WiFi": "WiFi",
+  "自动": "Auto"
 }

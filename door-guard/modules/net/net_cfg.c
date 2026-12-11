@@ -100,6 +100,19 @@ int net_cfg_rank_pick(const char (*names)[16], const unsigned *flags,
     return first_running >= 0 ? first_running : first_up;
 }
 
+bool net_cfg_if_matches(const char *name, const char *family)
+{
+    if (!name || !name[0])
+        return false;
+    if (!family || !family[0] || strcmp(family, "auto") == 0)
+        return true;
+    if (strcmp(family, "eth") == 0)
+        return strncmp(name, "eth", 3) == 0;
+    if (strcmp(family, "wifi") == 0)
+        return strcmp(name, "wlan0") == 0;   /* wlan1=p2p 副口,永不做配置目标 */
+    return false;                            /* 未知族值:过滤到空,apply 明确报错 */
+}
+
 int net_cfg_dup_scan(const char (*names)[16], const char (*ips)[16],
                      size_t n, const char *target_if, const char *ip)
 {
@@ -141,14 +154,34 @@ static int pick_ifname(char *out, size_t cap)
     }
     freeifaddrs(ifa);
 
-    char owner[64] = "";
-    (void)net_info_default_route_ifname(owner, sizeof(owner));
-    int idx = net_cfg_rank_pick(names, flags, n, owner);
-    if (idx < 0) {
-        DG_LOGW(TAG, "无可用接口(网线未插?),配置不生效");
+    /* 网卡族过滤(2026-12-12):用户显式选 有线/WiFi 时只在族内选——配置打给
+     * 谁 从源头定死,不再依赖隐式选口;族内无候选 → 明确报错,绝不静默回落
+     * 到别的族(用户选 WiFi 而配到 eth0 是本特性要消灭的冲突) */
+    const dg_cfg_t *cfg = cfg_get();
+    const char *family = (cfg && cfg->net_if[0]) ? cfg->net_if : "auto";
+    char fnames[PICK_MAX][16];
+    unsigned fflags[PICK_MAX];
+    size_t fn = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (!net_cfg_if_matches(names[i], family))
+            continue;
+        snprintf(fnames[fn], sizeof(fnames[fn]), "%s", names[i]);
+        fflags[fn] = flags[i];
+        fn++;
+    }
+    if (fn == 0) {
+        DG_LOGW(TAG, "无可用接口(网卡选择=%s 无候选)", family);
         return DG_ERR_NOT_FOUND;
     }
-    snprintf(out, cap, "%s", names[idx]);
+
+    char owner[64] = "";
+    (void)net_info_default_route_ifname(owner, sizeof(owner));
+    int idx = net_cfg_rank_pick(fnames, fflags, fn, owner);
+    if (idx < 0) {
+        DG_LOGW(TAG, "无可用接口(网线未插?)");
+        return DG_ERR_NOT_FOUND;
+    }
+    snprintf(out, cap, "%s", fnames[idx]);
     return DG_OK;
 }
 
@@ -264,6 +297,8 @@ int net_cfg_apply_saved(void)
     net_cfg_req_t r;
     memset(&r, 0, sizeof(r));
     r.is_static = true;
+    snprintf(r.net_if, sizeof(r.net_if), "%s",
+             cfg->net_if[0] ? cfg->net_if : "auto");
     snprintf(r.ip, sizeof(r.ip), "%s", cfg->net_ip);
     snprintf(r.mask, sizeof(r.mask), "%s", cfg->net_mask);
     snprintf(r.gw, sizeof(r.gw), "%s", cfg->net_gw);

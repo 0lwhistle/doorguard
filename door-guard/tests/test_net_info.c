@@ -197,6 +197,27 @@ static void t_dup_scan(void)
     DG_CHECK(net_cfg_dup_scan(names, ips, 3, "wlan0", "") == DG_ERR_PARAM);
 }
 
+/* ---- net_cfg_if_matches:网卡族过滤判定表(2026-12-12 配置目标显式化) ---- */
+
+static void t_if_matches(void)
+{
+    printf("[N7] 网卡族过滤(auto 全过/eth=eth*/wifi=仅 wlan0)\n");
+
+    DG_CHECK(net_cfg_if_matches("eth0", "auto"));
+    DG_CHECK(net_cfg_if_matches("wlan0", "auto"));
+    DG_CHECK(net_cfg_if_matches("eth0", NULL));          /* NULL/空 = auto 语义 */
+    DG_CHECK(net_cfg_if_matches("wlan0", "") );
+
+    DG_CHECK(net_cfg_if_matches("eth0", "eth"));
+    DG_CHECK(net_cfg_if_matches("eth1", "eth"));
+    DG_CHECK(!net_cfg_if_matches("wlan0", "eth"));
+    DG_CHECK(!net_cfg_if_matches("eth0", "wifi"));
+    DG_CHECK(net_cfg_if_matches("wlan0", "wifi"));
+    DG_CHECK(!net_cfg_if_matches("wlan1", "wifi"));     /* p2p 副口永不做目标 */
+    DG_CHECK(!net_cfg_if_matches("", "auto"));          /* 空名不匹配 */
+    DG_CHECK(!net_cfg_if_matches("eth0", "garbage"));   /* 未知族过滤到空 */
+}
+
 int main(void)
 {
     t_mask_plen();
@@ -205,5 +226,6 @@ int main(void)
     t_rank_pick();
     t_def_route();
     t_dup_scan();
+    t_if_matches();
     DG_TEST_EXIT();
 }

@@ -80,6 +80,8 @@ typedef struct {
     int  ota_auto_update;      /**< 0/1:MQTT 检到新版本是否自动下载升级(关于设备页可切),默认 0 */
     char device_name[32];      /**< 设备名称(关于设备页/web 展示),默认 Doorguard */
     char net_mode[8];          /**< 接口地址来源:"dhcp"(默认)/"static";应用在 modules/net/net_cfg */
+    char net_if[8];            /**< 配置目标网卡族:"auto"(缺省)/"eth"/"wifi";net_cfg 选口过滤 */
+    char net_ip[16];           /**< 静态 IP(net_mode=static 时生效),点分十进制 */
     char net_ip[16];           /**< 静态 IP(net_mode=static 时生效),点分十进制 */
     char net_mask[16];         /**< 静态子网掩码,点分十进制 */
     char net_gw[16];           /**< 静态默认网关,空 = 不下发默认路由 */

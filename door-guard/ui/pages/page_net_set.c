@@ -25,10 +25,11 @@
 
 /* 期望配置草稿(应用前攒在页内;dirty 与 device_config 对比) */
 static bool s_is_static;
+static char s_net_if[8];                       /* 网卡族:auto/eth/wifi(2026-12-12) */
 static char s_ip[16], s_mask[16], s_gw[16];
 static bool s_busy;                            /* 应用进行中 */
 
-static lv_obj_t *s_val_mode, *s_val_ip, *s_val_mask, *s_val_gw;
+static lv_obj_t *s_val_mode, *s_val_if, *s_val_ip, *s_val_mask, *s_val_gw;
 static lv_obj_t *s_btn_apply;
 
 /* ---- 点分地址校验(UI 侧初检;最终以 net_cfg_validate 为准)----
@@ -116,6 +117,8 @@ static void draft_from_cfg(void)
 {
     const dg_cfg_t *c = cfg_get();
     s_is_static = c && strcmp(c->net_mode, "static") == 0;
+    snprintf(s_net_if, sizeof(s_net_if), "%s",
+             (c && c->net_if[0]) ? c->net_if : "auto");
     snprintf(s_ip, sizeof(s_ip), "%s", c ? c->net_ip : "");
     snprintf(s_mask, sizeof(s_mask), "%s", c ? c->net_mask : "");
     snprintf(s_gw, sizeof(s_gw), "%s", c ? c->net_gw : "");
@@ -127,6 +130,8 @@ static bool is_dirty(void)
     if (!c)
         return false;
     if (s_is_static != (strcmp(c->net_mode, "static") == 0))
+        return true;
+    if (strcmp(s_net_if, c->net_if[0] ? c->net_if : "auto") != 0)
         return true;
     if (s_is_static)
         return strcmp(s_ip, c->net_ip) != 0 ||
@@ -140,12 +145,36 @@ static void refresh_rows(void)
     if (!s_val_mode)
         return;
     lv_label_set_text(s_val_mode, s_is_static ? _("静态地址") : _("DHCP 自动获取"));
+    lv_label_set_text(s_val_if,
+                      strcmp(s_net_if, "eth") == 0 ? _("有线网口")
+                      : (strcmp(s_net_if, "wifi") == 0 ? _("WiFi")
+                                                       : _("自动")));
     lv_label_set_text(s_val_ip, s_is_static ? (s_ip[0] ? s_ip : _("无"))
                                             : _("自动获取"));
     lv_label_set_text(s_val_mask, s_is_static ? (s_mask[0] ? s_mask : _("无"))
                                               : _("自动获取"));
     lv_label_set_text(s_val_gw, s_is_static ? (s_gw[0] ? s_gw : _("无"))
                                             : _("自动获取"));
+}
+
+/* ---- 网卡选择行(2026-12-12):显式指定配置目标,从源头避免选口歧义 ---- */
+
+static void draft_set_if(void *ud, int idx)
+{
+    (void)ud;
+    /* 与弹窗选项顺序一致:0=有线网口 1=WiFi 2=自动 */
+    const char *fam = (idx == 0) ? "eth" : (idx == 1) ? "wifi" : "auto";
+    if (strcmp(fam, s_net_if) == 0)
+        return;
+    snprintf(s_net_if, sizeof(s_net_if), "%s", fam);
+    refresh_rows();
+}
+
+static void on_if(lv_event_t *e)
+{
+    (void)e;
+    const char *const opts[] = { _("有线网口"), _("WiFi"), _("自动") };
+    dg_popup_choice(_("网卡选择"), opts, 3, draft_set_if, NULL, NULL);
 }
 
 /* ---- 行点击:编辑弹窗 ---- */
@@ -251,7 +280,7 @@ static bool apply_cfg(void)
             return false;
         }
     }
-    bridge_net_cfg_set(s_is_static, s_ip, s_mask, s_gw);   /* C4:出站统一经桥 */
+    bridge_net_cfg_set(s_net_if, s_is_static, s_ip, s_mask, s_gw); /* C4:出站统一经桥 */
     s_busy = true;
     if (s_btn_apply) {
         dg_btn_set_label(s_btn_apply, _("应用中..."));
@@ -327,22 +356,26 @@ void page_net_set_create(lv_obj_t *parent)
                                            .save = apply_cfg };
     dg_edit_nav_create(parent, &ops, false);
 
-    /* 行:接入方式 / IP / 掩码 / 网关(状态行已移除,行体上移补位) */
+    /* 行:接入方式 / 网卡选择 / IP / 掩码 / 网关(状态行已移除,行体上移补位) */
     lv_obj_t *r = row_create(parent, _("接入方式"), &s_val_mode);
     (void)r;
     lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110);
     lv_obj_add_event_cb(r, on_mode, LV_EVENT_CLICKED, NULL);
 
-    r = row_create(parent, _("IP 地址"), &s_val_ip);
+    r = row_create(parent, _("网卡选择"), &s_val_if);
     lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 108);
+    lv_obj_add_event_cb(r, on_if, LV_EVENT_CLICKED, NULL);
+
+    r = row_create(parent, _("IP 地址"), &s_val_ip);
+    lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 2 * 108);
     lv_obj_add_event_cb(r, on_ip, LV_EVENT_CLICKED, NULL);
 
     r = row_create(parent, _("子网掩码"), &s_val_mask);
-    lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 2 * 108);
+    lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 3 * 108);
     lv_obj_add_event_cb(r, on_mask, LV_EVENT_CLICKED, NULL);
 
     r = row_create(parent, _("网关"), &s_val_gw);
-    lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 3 * 108);
+    lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 4 * 108);
     lv_obj_add_event_cb(r, on_gw, LV_EVENT_CLICKED, NULL);
 
     /* 右上「应用配置」 */
@@ -364,7 +397,7 @@ void page_net_set_create(lv_obj_t *parent)
 
 void page_net_set_destroy(void)
 {
-    s_val_mode = s_val_ip = s_val_mask = s_val_gw = NULL;
+    s_val_mode = s_val_if = s_val_ip = s_val_mask = s_val_gw = NULL;
     s_btn_apply = NULL;
     s_busy = false;
     DG_LOGI("[NETSET]", "page destroy");

@@ -40,6 +40,8 @@ int net_cfg_mask_plen(const char *mask);            // 点分掩码→前缀,纯
 int net_cfg_validate(const net_cfg_req_t *r);       // 请求合法性
 int net_cfg_rank_pick(const char (*names)[16], const unsigned *flags,
                       size_t n, const char *def_owner);  // 选口规则纯函数可测
+bool net_cfg_if_matches(const char *name, const char *family);
+// 网卡族过滤纯函数:auto 全过/"eth"→eth*/"wifi"→仅 wlan0;未知族过滤到空
 int net_cfg_dup_scan(const char (*names)[16], const char (*ips)[16],
                      size_t n, const char *target_if, const char *ip);
 // 重复地址防护纯函数:目标 IP 已被非目标口持有 → 拒绝应用(多口同网段冲突)

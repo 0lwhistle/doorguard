@@ -65,6 +65,7 @@ static const cfg_meta_t META[] = {
     { "ota_auto_update",      "network.ota_auto_update",  CK_INT,    0,     1 },
     { "device_name",          "device.name",              CK_STR,    0,    31 },
     { "net_mode",             "network.net_mode",         CK_STR,    0,     7 },
+    { "net_if",               "network.net_if",           CK_STR,    0,     7 },
     { "net_ip",               "network.net_ip",           CK_STR,    0,    15 },
     { "net_mask",             "network.net_mask",         CK_STR,    0,    15 },
     { "net_gw",               "network.net_gw",           CK_STR,    0,    15 },
@@ -275,6 +276,7 @@ static void defaults_apply(dg_cfg_t *c)
     c->ota_auto_update = 0;              /* 自动升级默认关:升级是重大动作,部署侧显式开 */
     snprintf(c->device_name, sizeof(c->device_name), "Doorguard");
     snprintf(c->net_mode, sizeof(c->net_mode), "dhcp");
+    snprintf(c->net_if, sizeof(c->net_if), "auto");
     c->net_ip[0] = '\0';
     c->net_mask[0] = '\0';
     c->net_gw[0] = '\0';
@@ -370,6 +372,8 @@ static void table_field_set(dg_cfg_t *c, const cfg_meta_t *m, const cJSON *item)
             copy_cstr(c->device_name, sizeof(c->device_name), item->valuestring);
         else if (!strcmp(m->key, "net_mode"))
             copy_cstr(c->net_mode, sizeof(c->net_mode), item->valuestring);
+        else if (!strcmp(m->key, "net_if"))
+            copy_cstr(c->net_if, sizeof(c->net_if), item->valuestring);
         else if (!strcmp(m->key, "net_ip"))
             copy_cstr(c->net_ip, sizeof(c->net_ip), item->valuestring);
         else if (!strcmp(m->key, "net_mask"))

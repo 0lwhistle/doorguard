@@ -59,6 +59,7 @@
     "ota_url": "",
     "ota_auto_update": 0,
     "net_mode": "dhcp",
+    "net_if": "auto",
     "net_ip": "",
     "net_mask": "",
     "net_gw": ""
