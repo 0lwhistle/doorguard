@@ -70,12 +70,15 @@ static struct {
     gpointer (*auth_make_basic)(const gchar *user, const gchar *pass);
     void (*auth_add_basic)(gpointer auth, gpointer basic, gpointer token);
     gpointer (*token_new)(const gchar *first_prop, ...);
+    gpointer (*permissions_new)(void);
+    void (*permissions_add_role)(gpointer permissions, const gchar *role, ...);
+    void (*factory_set_permissions)(gpointer factory, gpointer permissions);
     void (*server_set_auth)(gpointer server, gpointer auth);
     void (*client_close)(gpointer client);
 } s_fn;
 static void *s_lib;                /* gst 类型系统不可卸载,持到进程结束 */
 
-static gpointer s_server, s_mounts, s_factory, s_auth;
+static gpointer s_server, s_mounts, s_factory, s_auth, s_perm;
 static GMainContext *s_ctx;
 static GMainLoop *s_loop;
 static pthread_t s_gst_tid;
@@ -220,6 +223,9 @@ static bool load_rtspserver(void)
     SYM(auth_make_basic, "gst_rtsp_auth_make_basic");
     SYM(auth_add_basic, "gst_rtsp_auth_add_basic");
     SYM(token_new, "gst_rtsp_token_new");
+    SYM(permissions_new, "gst_rtsp_permissions_new");
+    SYM(permissions_add_role, "gst_rtsp_permissions_add_role");
+    SYM(factory_set_permissions, "gst_rtsp_media_factory_set_permissions");
     SYM(server_set_auth, "gst_rtsp_server_set_auth");
     SYM(client_close, "gst_rtsp_client_close");
 #undef SYM
@@ -337,6 +343,16 @@ static int build_factory(const dg_cfg_t *cfg)
     s_factory = s_fn.factory_new();
     s_fn.factory_set_launch(s_factory, launch);
     s_fn.factory_set_shared(s_factory, TRUE);
+    /* role+permissions 模式(1.22 check_factory 要求 token 带 media.factory.role
+     * 字符串且 factory 挂 permissions;布尔 token/连字符权限名实测 401——
+     * 常量是点号 GST_RTSP_PERM_MEDIA_FACTORY_xxx=media.factory.xxx) */
+    s_perm = s_fn.permissions_new();
+    s_fn.permissions_add_role(s_perm, RTSP_USER,
+                              GST_RTSP_PERM_MEDIA_FACTORY_ACCESS,
+                              G_TYPE_BOOLEAN, TRUE,
+                              GST_RTSP_PERM_MEDIA_FACTORY_CONSTRUCT,
+                              G_TYPE_BOOLEAN, TRUE, NULL);
+    s_fn.factory_set_permissions(s_factory, s_perm);
     g_signal_connect_data(s_factory, "media-constructed",
                           G_CALLBACK(on_media_constructed), NULL, NULL, 0);
     return DG_OK;
@@ -349,11 +365,9 @@ static int build_auth(const dg_cfg_t *cfg)
 {
     s_auth = s_fn.auth_new();
     gpointer basic = s_fn.auth_make_basic(RTSP_USER, cfg->rtsp_password);
-    /* access(DESCRIBE)+construct(SETUP/PLAY 构造媒体)两权都要,缺一即拉流
-     * 401(12-12 板上实证:只给 access 时认证过、构造被拒) */
-    gpointer token = s_fn.token_new("media-factory-access", G_TYPE_BOOLEAN,
-                                    TRUE, "media-factory-construct",
-                                    G_TYPE_BOOLEAN, TRUE, NULL);
+    /* token 只带 role;布尔权限在 factory permissions 上(role 对齐 RTSP_USER) */
+    gpointer token = s_fn.token_new(GST_RTSP_TOKEN_MEDIA_FACTORY_ROLE,
+                                    G_TYPE_STRING, RTSP_USER, NULL);
     s_fn.auth_add_basic(s_auth, basic, token);
     s_fn.server_set_auth(s_server, s_auth);
     g_free(basic);
