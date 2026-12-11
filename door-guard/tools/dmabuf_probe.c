@@ -44,18 +44,19 @@ static void *map_of(int fd, size_t size)
         if (s_maps[i].fd == fd)
             return s_maps[i].addr;
     }
-    /* 双策略试探:部分导出器拒绝只读映射(EINVAL),先试 RW 再退化 RO */
+    /* 双策略试探:先 RW;RO 只读映射个别导出器不收(EINVAL) */
     void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    const char *how = "RW";
     if (p == MAP_FAILED) {
         DG_LOGW(TAG, "RW mmap fd=%d 失败:%s,退化试 RO", fd, strerror(errno));
         p = mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0);
+        how = "RO";
     }
     if (p == MAP_FAILED) {
         DG_LOGE(TAG, "RO mmap fd=%d 也失败:%s", fd, strerror(errno));
         return NULL;
     }
-    DG_LOGI(TAG, "mmap fd=%d 成功(%s)", fd,
-            p ? "RW" : "?");
+    DG_LOGI(TAG, "mmap fd=%d 成功(%s,%zu 字节)", fd, how, size);
     for (int i = 0; i < MAP_CACHE_MAX; i++) {
         if (!s_maps[i].addr) {
             s_maps[i].fd = fd;
@@ -167,7 +168,10 @@ int main(int argc, char **argv)
         DG_LOGE(TAG, "直通池 10s 无帧");
         return 1;
     }
-    size_t size = (size_t)d->stride * (d->h + d->h / 2) + 4096;
+    /* 映射长度必须 ≤ 缓冲分配值:vendor 堆按 len 校验,超了 EINVAL(首跑实测)。
+     * 与 camera_board vid_setup 同款页对齐公式 */
+    size_t nv12 = (size_t)d->stride * (d->h + d->h / 2);
+    size_t size = (nv12 + 4095) & ~(size_t)4095;
     uint8_t *local = malloc(size);
     if (!local) {
         DG_LOGE(TAG, "local 缓冲分配失败");
