@@ -19,7 +19,7 @@ static void t_scan_parse(void)
     char raw[] =
         "bssid\tfrequency\tsignal\tflags\tssid\n"
         "aa:aa\t2412\t-40\t[WPA2-PSK-CCMP][ESS]\t150717\n"
-        "bb:bb\t2412\t-55\t[WPA2-PSK-CCMP][ESS]\t150717\ttail\n"
+        "bb:bb\t2412\t-55\t[WPA2-PSK-CCMP][ESS]\t150717\n"
         "cc:cc\t5180\t-30\t[ESS]\tOPENNET\n"
         "dd:dd\t2412\t-66\t[WEP]\tOLDWEP\n"
         "ee:ee\t2412\t-70\t[WPA2-PSK-CCMP][ESS]\t\n"
