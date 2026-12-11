@@ -11,7 +11,7 @@
  * 降级,应用照常加载。安全基线(拍板:默认关+鉴权强制)在配置键化时落位,
  * 本骨架经 DG_RTSP_E2 环境门显式开启,默认不起听。
  *
- * 线程契约:GLib 回调(media-construct/removed)在 gst 线程触发,回写
+ * 线程契约:GLib 回调(media-constructed/unprepared)在 gst 线程触发,回写
  * stream_core 订阅计数(带锁,契约允许任意线程)。共享工厂下 media 生命周期
  * =客户端有无(首客户端 construct、末客户端 removed),天然映射「无人停推」。
  * 已知留账:per-客户端上限 2(拍板)需 server 侧 client 过滤,P2 全量补。
@@ -66,23 +66,24 @@ static void *gst_thread_main(void *arg)
     return NULL;
 }
 
-/* 共享工厂生命周期回调(gst 线程):有客户端=订阅+1,无=归零停车 */
-static void on_media_construct(GstRTSPMediaFactory *f, GstRTSPMedia *m,
-                               gpointer ud)
+/* 共享工厂生命周期回调(gst 线程):首客户端 constructed=订阅+1;末客户端
+ * 离开 media unprepared=订阅-1 归零停车。信号名以板上 lib 实测为准
+ * (strings libgstrtspserver:media-constructed/unprepared,无 media-removed) */
+static void on_media_unprepared(GstRTSPMedia *m, gpointer ud)
 {
-    (void)f;
-    (void)m;
-    (void)ud;
-    stream_core_viewer_add(DG_STREAM_SINK_RTSP);
-}
-
-static void on_media_removed(GstRTSPMediaFactory *f, GstRTSPMedia *m,
-                             gpointer ud)
-{
-    (void)f;
     (void)m;
     (void)ud;
     stream_core_viewer_remove(DG_STREAM_SINK_RTSP);
+}
+
+static void on_media_constructed(GstRTSPMediaFactory *f, GstRTSPMedia *m,
+                                 gpointer ud)
+{
+    (void)f;
+    (void)ud;
+    g_signal_connect_data(m, "unprepared", G_CALLBACK(on_media_unprepared),
+                          NULL, NULL, 0);
+    stream_core_viewer_add(DG_STREAM_SINK_RTSP);
 }
 
 static bool load_rtspserver(void)
@@ -141,10 +142,8 @@ static int rtsp_start(void *ud)
         "video/x-raw,width=720,height=1280,framerate=20/1 ! "
         "mpph264enc ! h264parse ! rtph264pay name=pay0 pt=96 )");
     s_fn.factory_set_shared(s_factory, TRUE);
-    g_signal_connect_data(s_factory, "media-construct",
-                          G_CALLBACK(on_media_construct), NULL, NULL, 0);
-    g_signal_connect_data(s_factory, "media-removed",
-                          G_CALLBACK(on_media_removed), NULL, NULL, 0);
+    g_signal_connect_data(s_factory, "media-constructed",
+                          G_CALLBACK(on_media_constructed), NULL, NULL, 0);
     s_fn.mounts_add_factory(s_mounts, RTSP_MOUNT_PATH, s_factory);
 
     /* rtspserver 要 GLib 主循环分发连接;应用没有 glib loop,自建独立循环
