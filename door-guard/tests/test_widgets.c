@@ -211,30 +211,35 @@ int main(void)
     printf("[W] dg_popup success/fail: auto close + single instance OK\n");
 
     /* ---- 详情弹窗:标题+正文+确定/取消(2026-12-12 长文案独立小窗) ---- */
-    s_closed = 0;
-    dg_popup_detail(_("确认清除所有数据"), _("通行记录与Web账号保留"),
-                    true, on_closed, NULL);
-    DG_CHECK(dg_popup_active());
-    /* 真点「取消」:mask→card→ops→[确定,取消];取消必须关闭且不回调 on_ok */
-    lv_obj_t *mask = lv_obj_get_child(lv_layer_top(),
-                                      lv_obj_get_child_cnt(lv_layer_top()) - 1);
-    lv_obj_t *card = lv_obj_get_child(mask, 0);
-    lv_obj_t *ops = lv_obj_get_child(card, lv_obj_get_child_cnt(card) - 1);
-    DG_CHECK(lv_obj_get_child_cnt(ops) == 2);
-    lv_obj_send_event(lv_obj_get_child(ops, 1), LV_EVENT_CLICKED, NULL);
-    DG_CHECK(!dg_popup_active());
-    DG_CHECK(s_closed == 0);
+    {
+        /* 独立作用域:避免与上面的 dg_kbd_ops_t ops、下面输入弹窗的
+         * mask/card 同名(同函数同作用域重复定义编译不过) */
+        s_closed = 0;
+        dg_popup_detail(_("确认清除所有数据"), _("通行记录与Web账号保留"),
+                        true, on_closed, NULL);
+        DG_CHECK(dg_popup_active());
+        /* 真点「取消」:mask→card→ops→[确定,取消];取消必须关闭且不回调 on_ok */
+        lv_obj_t *dmask = lv_obj_get_child(
+            lv_layer_top(), lv_obj_get_child_cnt(lv_layer_top()) - 1);
+        lv_obj_t *dcard = lv_obj_get_child(dmask, 0);
+        lv_obj_t *dops = lv_obj_get_child(dcard,
+                                         lv_obj_get_child_cnt(dcard) - 1);
+        DG_CHECK(lv_obj_get_child_cnt(dops) == 2);
+        lv_obj_send_event(lv_obj_get_child(dops, 1), LV_EVENT_CLICKED, NULL);
+        DG_CHECK(!dg_popup_active());
+        DG_CHECK(s_closed == 0);
 
-    dg_popup_detail(_("确认清除所有数据"), _("通行记录与Web账号保留"),
-                    true, on_closed, NULL);
-    mask = lv_obj_get_child(lv_layer_top(),
-                            lv_obj_get_child_cnt(lv_layer_top()) - 1);
-    card = lv_obj_get_child(mask, 0);
-    ops = lv_obj_get_child(card, lv_obj_get_child_cnt(card) - 1);
-    lv_obj_send_event(lv_obj_get_child(ops, 0), LV_EVENT_CLICKED, NULL);
-    DG_CHECK(!dg_popup_active());
-    DG_CHECK(s_closed == 1);
-    printf("[W] dg_popup_detail: 取消不回调 / 确定回调 OK\n");
+        dg_popup_detail(_("确认清除所有数据"), _("通行记录与Web账号保留"),
+                        true, on_closed, NULL);
+        dmask = lv_obj_get_child(lv_layer_top(),
+                                 lv_obj_get_child_cnt(lv_layer_top()) - 1);
+        dcard = lv_obj_get_child(dmask, 0);
+        dops = lv_obj_get_child(dcard, lv_obj_get_child_cnt(dcard) - 1);
+        lv_obj_send_event(lv_obj_get_child(dops, 0), LV_EVENT_CLICKED, NULL);
+        DG_CHECK(!dg_popup_active());
+        DG_CHECK(s_closed == 1);
+        printf("[W] dg_popup_detail: 取消不回调 / 确定回调 OK\n");
+    }
 
     /* ---- 输入弹窗:键盘输入 → 确认回调携文本 ---- */
     const dg_popup_input_cfg_t cfg = {
