@@ -9,6 +9,8 @@
 
 #include "err.h"
 
+#include <stddef.h>
+
 static int stub_start(void *ud)
 {
     (void)ud;
