@@ -147,9 +147,17 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    const camera_dmabuf_t *d = camera_latest_dmabuf();
+    /* 首次拉取只锁存 s_dbuf_requested,旋转在后续 poll 才开始——等首帧发布 */
+    const camera_dmabuf_t *d = NULL;
+    for (int t = 0; t < 500; t++) {
+        camera_poll();
+        d = camera_latest_dmabuf();
+        if (d && d->seq > 0)
+            break;
+        usleep(20000);
+    }
     if (!d || d->seq == 0) {
-        DG_LOGE(TAG, "直通池无帧(s_dbuf_requested 锁存未生效?)");
+        DG_LOGE(TAG, "直通池 10s 无帧");
         return 1;
     }
     size_t size = (size_t)d->stride * (d->h + d->h / 2) + 4096;
