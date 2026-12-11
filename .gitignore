@@ -28,11 +28,14 @@ __pycache__/
 # 走查取证临时输出(DG_WALK_DUMP_DIR 截屏 bmp,见 display 后端)
 tmp_walk/
 
-# 开发文档分层入库(2026-11-14 审计拍板):仅 PROJECT_PLAN 与 DEV_HANDBOOK(已脱敏口令)
-# 随公开仓分发,享受 diff 审查与历史;其余(DEVLOG 办案流水含口令、简历材料、会话工件、
-# tech 交接、img)继续本地保留。env/README.md 含口令位与内网细节,维持本地
+# 开发文档分层入库(2026-11-14 审计拍板;2026-12-11 增补白名单):仅 PROJECT_PLAN(根)、
+# DEV_HANDBOOK 与 PROJECT_PLAN-history(12-11 瘦身轮新增的历史叙事存档,无敏感项)随公开仓
+# 分发;其余(DEVLOG 办案流水含口令、简历材料、会话工件、tech 交接、img)继续本地保留。
+# env/README.md 含口令位与内网细节,维持本地;docs/archive/=本地层归档,永不入仓
 docs/*
 !docs/DEV_HANDBOOK.md
+!docs/PROJECT_PLAN-history.md
+docs/archive/
 env/README.md
 
 # 内部工作流文档与简历材料(公开仓库不展示,本地保留,历史可取回)

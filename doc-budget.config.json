@@ -1,0 +1,17 @@
+{
+  "sizeRules": [
+    { "path": "docs/DEVLOG.md", "max": 30720, "hint": "旧条目移 docs/archive/(本地层),正文留指针;开工只读最新条目" },
+    { "path": "docs/DEV_HANDBOOK.md", "max": 40960, "hint": "操作手册分节加载;超限先把已完成的历史细节移 §8 留档区或 archive" },
+    { "path": "PROJECT_PLAN.md", "max": 24576, "hint": "开工热读只 §一(现状表 ≤3KB);§二-§七 按需分节读;历史叙事在 docs/PROJECT_PLAN-history.md" },
+    { "path": ".agents/skills/door-guard-dev/SKILL.md", "max": 8192, "hint": "开工协议保持精简,细节下沉 references/" },
+    { "path": ".agents/skills/door-guard-dev/references/AUTHORITY.md", "max": 8192, "hint": "更新日志超限移 docs/archive/(本地层),留最近 5 条+指针" },
+    { "path": "C:/Users/86151/.zcode/cli/memories/projects/doorguard-9a925c202a8fbeb2/memory/MEMORY.md", "max": 8192, "hint": "索引行一句话,正文进各自文件" },
+    { "path": "C:/Users/86151/.zcode/cli/memories/projects/doorguard-9a925c202a8fbeb2/memory/wsl-build-env-pitfalls.md", "max": 5120, "hint": "单文件 ≤5KB 红线;细节查 git/DEVLOG archive" }
+  ],
+  "transcriptScanDirs": [],
+  "dupeChecks": [
+    { "path": "docs/DEVLOG.md", "pattern": "^### 2026|^## 2026" },
+    { "path": "PROJECT_PLAN.md", "pattern": "^## " },
+    { "path": "docs/PROJECT_PLAN-history.md", "pattern": "^## 一、" }
+  ]
+}

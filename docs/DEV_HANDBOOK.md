@@ -157,6 +157,9 @@ JSON,`face_model_tag` 遗留键以 cur_config.json 的 face.model_tag 为准);
 
 ## 6. 编译环境(编译 VM)
 
+> **2026-12-11 注:固件/内核全量编译已迁 homeserver** `/mnt/build/src/k7-official-sdk`(k7-custom 分支,k7-kernel-dev 技能为权威);本节 VM 流程留作历史参考(VM 侧旧 SDK 拷贝状态未复核)。
+
+
 | 项 | 值 |
 |---|---|
 | SDK 路径 | `~/Linux/rk3576/Rk3576-SDK/rk3576_data/rk3576-linux-2026091008` |
