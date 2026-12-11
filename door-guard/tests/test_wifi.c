@@ -54,8 +54,34 @@ static void t_scan_parse(void)
     DG_CHECK(n == 16);
 }
 
+/* ---- quote_wpa:引号包裹与转义(裸参数会被 supplicant 当 HEX 串解析) ---- */
+
+static void t_quote(void)
+{
+    printf("[W2] wpa 参数引号包裹/转义\n");
+    char buf[64];
+
+    quote_wpa(buf, sizeof(buf), "150717");
+    DG_CHECK(strcmp(buf, "\"150717\"") == 0);
+
+    quote_wpa(buf, sizeof(buf), "");
+    DG_CHECK(strcmp(buf, "\"\"") == 0);
+
+    /* 含引号/反斜杠:wpa 规则转义 */
+    quote_wpa(buf, sizeof(buf), "a\"b\\c");
+    DG_CHECK(strcmp(buf, "\"a\\\"b\\\\c\"") == 0);
+
+    /* 超长截断仍闭合 */
+    char big[300];
+    memset(big, 'x', sizeof(big) - 1);
+    big[sizeof(big) - 1] = '\0';
+    quote_wpa(buf, sizeof(buf), big);
+    DG_CHECK(buf[0] == '"' && buf[strlen(buf) - 1] == '"');
+}
+
 int main(void)
 {
     t_scan_parse();
+    t_quote();
     DG_TEST_EXIT();
 }

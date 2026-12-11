@@ -174,6 +174,24 @@ static void supplicant_clear(void)
     }
 }
 
+/* wpa_cli 字符串参数必须双引号包裹,否则 supplicant 按 HEX 串解析
+ * (2026-12-12 板上实战:"150717" 变 \x15\x07\x17 连不上)。引号内按 wpa
+ * 规则转义 \\ 与 \" */
+static void quote_wpa(char *out, size_t cap, const char *in)
+{
+    size_t n = 0;
+    if (cap < 3)
+        return;
+    out[n++] = '"';
+    for (const char *p = in; *p && n + 3 < cap; p++) {
+        if (*p == '"' || *p == '\\')
+            out[n++] = '\\';
+        out[n++] = *p;
+    }
+    out[n++] = '"';
+    out[n] = '\0';
+}
+
 static void supplicant_add(const char *ssid, const char *psk)
 {
     char idbuf[16];
@@ -183,17 +201,48 @@ static void supplicant_add(const char *ssid, const char *psk)
     long id = strtol(out, NULL, 10);
     snprintf(idbuf, sizeof(idbuf), "%ld", id);
 
-    run_wpa_cli((char *[]){"set_network", idbuf, "ssid", (char *)ssid, NULL},
-                NULL, 0);
+    char qssid[128], qpsk[192];
+    quote_wpa(qssid, sizeof(qssid), ssid);
+    run_wpa_cli((char *[]){"set_network", idbuf, "ssid", qssid, NULL}, NULL, 0);
     if (psk && psk[0]) {
-        run_wpa_cli((char *[]){"set_network", idbuf, "psk", (char *)psk, NULL},
+        quote_wpa(qpsk, sizeof(qpsk), psk);
+        run_wpa_cli((char *[]){"set_network", idbuf, "psk", qpsk, NULL},
                     NULL, 0);
     } else {
-        /* 开放网络:key_mgmt NONE(值 "NONE") */
+        /* 开放网络:key_mgmt NONE(值 "NONE" 本身是关键字,免引号) */
         run_wpa_cli((char *[]){"set_network", idbuf, "key_mgmt", "NONE", NULL},
                     NULL, 0);
     }
     run_wpa_cli((char *[]){"enable_network", idbuf, NULL}, NULL, 0);
+}
+
+/* 按 ssid 找网络块并 select_network(join 后立即连接,不等 supplicant 自选) */
+static void supplicant_select(const char *ssid)
+{
+    char out[CMD_OUT_MAX];
+    if (run_wpa_cli((char *[]){"list_networks", NULL}, out, sizeof(out)) != DG_OK)
+        return;
+    char *line = strtok(out, "\n");
+    while ((line = strtok(NULL, "\n"))) {
+        char *end = NULL;
+        long id = strtol(line, &end, 10);
+        if (end == line)
+            continue;
+        char *tab = strchr(line, '\t');
+        if (!tab)
+            continue;
+        char *s2 = tab + 1;                  /* id\tssid\tbssid\tflags */
+        char *t2 = strchr(s2, '\t');
+        if (!t2)
+            continue;
+        *t2 = '\0';
+        if (strcmp(s2, ssid) == 0) {
+            char idbuf[16];
+            snprintf(idbuf, sizeof(idbuf), "%ld", id);
+            run_wpa_cli((char *[]){"select_network", idbuf, NULL}, NULL, 0);
+            return;
+        }
+    }
 }
 
 /* 存储全量 → supplicant 运行态(开机与增删后共用) */
@@ -543,6 +592,7 @@ int wifi_service_join(const char *ssid, const char *psk)
         return rc;
     }
     push_store();
+    supplicant_select(ssid);             /* 立即选网(不等 supplicant 扫描自选) */
     pthread_mutex_unlock(&s_mu);
     DG_LOGI(TAG, "加入网络 %s(psk %s)", ssid, psk && psk[0] ? "已设" : "开放");
     return DG_OK;
