@@ -349,8 +349,11 @@ static int build_auth(const dg_cfg_t *cfg)
 {
     s_auth = s_fn.auth_new();
     gpointer basic = s_fn.auth_make_basic(RTSP_USER, cfg->rtsp_password);
+    /* access(DESCRIBE)+construct(SETUP/PLAY 构造媒体)两权都要,缺一即拉流
+     * 401(12-12 板上实证:只给 access 时认证过、构造被拒) */
     gpointer token = s_fn.token_new("media-factory-access", G_TYPE_BOOLEAN,
-                                    TRUE, NULL);
+                                    TRUE, "media-factory-construct",
+                                    G_TYPE_BOOLEAN, TRUE, NULL);
     s_fn.auth_add_basic(s_auth, basic, token);
     s_fn.server_set_auth(s_server, s_auth);
     g_free(basic);
