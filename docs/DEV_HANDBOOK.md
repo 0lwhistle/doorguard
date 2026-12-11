@@ -38,7 +38,19 @@
 
 ---
 
-## 3. 当前固件(20260917-B4,出厂基线——板上现行为 OTA A/B 槽滚动版,现查三连见 §7.4 验收链)
+## 3. 当前固件(2026-12-11 起板上现役=自建 buildroot v4-wifi;原厂 SDK 固件 20260917-B4 降为上一代基线留档)
+
+### 现役:自建 buildroot 固件 v4-wifi(2026-12)
+
+- 出处:homeserver SDK(k7-custom 分支,交付 Gitea tag `fw-v4.0-wifi-skw6621s`)——构建全流程与坑表的权威源在 k7-kernel-dev 技能与交付仓 `docs/2026-12-02-buildroot-firmware-build-record.md`,本手册不复述
+- WiFi:Seekwave SKW6621S(SDIO `1FFE:6621`),模块 skw_sdio_lite/swt6621s_wifi/skwbt,S36wifibt-init 自启。**坑:os-release 版本串仍写 `k7-fw-v3.0-wifi-ap6256-...`——疑未随 v4 bump,验固件代际以 `lsmod`/`/sys/bus/sdio/devices/*/uevent` 为准**
+- 网络栈:`/etc/network/interfaces` 只 source interfaces.d(仅 wlan0,ifupdown 起 wpa_supplicant);**eth0/wlan0 的 DHCP 归 S41 dhcpcd 主模式独管,全系统无 udhcpc**;静态 IP 走 `/etc/dhcpcd.conf`(现 wlan0=192.168.2.50,用户配置)。WiFi 配置(`/etc/wpa_supplicant.conf`+`/etc/dhcpcd.conf`)在 rootfs 上,**重刷即失需重配**
+- 依赖面差异(v4 实测,2026-12-11):v4 **缺 `librockiva.so` 与 `libjpeg.so.8`**(只带 libjpeg.so.9),而 door-guard 二进制 NEEDED 这两个——已从 dg-toolchain sysroot `usr/lib64/` 补推板上 `/usr/lib/`(md5 `63547dba…`/`85c63a7d…`,权限 644/755)。**今后重刷 v4 后都要补推这两个**;其余(rknnrt/rga/rkaiq/drm/asound/sqlite3/openssl3/curl)板上全齐
+- 分区:**/userdata 是 rootfs 内目录,非独立分区**(模型落 rootfs,重刷连模型一起没);/var/log 为 tmpfs(日志不跨重启);无 lv_demo;新增 pulseaudio/dnsmasq/chrony
+- 疑点脚本确认无害:S99-auto-reboot 仅当 `/userdata/rockchip-test/` 存在才动作(板上无此目录);S01log-guardian=磁盘满时截日志
+- 串口现 **COM10**(旧 COM19 已失效,重插编号会变);root 密码重刷后为用户自设(不入仓),WSL 公钥已装免密(2026-12-11)
+
+### 上一代:原厂 SDK 固件 20260917-B4(留档,交付物仍可回刷)
 
 - 位置:仓库 `deliverables/firmware/20260917-B4/`(update.img 一键包 + 分区五件套 + parameter.txt + md5sums)
 - **烧录前必做**:`md5sum -c md5sums.txt`
@@ -69,10 +81,10 @@
 
 ## 4. 板端速查
 
-- **网络(2026-10-14 起路由器直连 DHCP;2026-10-20 起地址稳定)**:镜像里 `/etc/network/interfaces` 的静态 .100 已注释成保底备注;出厂 `default.json` 即 `net_mode:"dhcp"`。**开机偶发"连不上"的根因是 buildroot 双 DHCP 栈赛跑**(S40 ifup 的 udhcpc 与 S41 dhcpcd 同管 eth0,client-id 不同=路由器两个租户互踢,且租约不持久→地址逐次漂移 .96→.98→.95)。已由 S60 `net_govern()` 根治:dhcpcd 停、udhcpc 独管 eth0 并以 `-r /userdata/doorguard/last_ip` 请求上次地址,**实测连续重启 IP 稳定**(当前 192.168.2.95)。DHCP 事件因 `-S` 进 syslog(`/var/log/messages`),排障先看它。mDNS `doorguard.local` 仍是稳定入口:连不上先在 Windows 侧 `ping doorguard.local` 拿新 IP(WSL 侧 mDNS 不保证解析),再核对 env/env.sh 的 DOORGUARD_IP。**注意:S60 治理只随 dg-deploy 分发,VM 打新固件时必须把本版 board/rootfs-overlay 带进 buildroot,否则重刷退回双栈**
+- **网络(2026-10-14 起路由器直连 DHCP;2026-10-20 起地址稳定)**:镜像里 `/etc/network/interfaces` 的静态 .100 已注释成保底备注;出厂 `default.json` 即 `net_mode:"dhcp"`。**开机偶发"连不上"的根因是 buildroot 双 DHCP 栈赛跑**(S40 ifup 的 udhcpc 与 S41 dhcpcd 同管 eth0,client-id 不同=路由器两个租户互踢,且租约不持久→地址逐次漂移 .96→.98→.95)。已由 S60 `net_govern()` 根治:dhcpcd 停、udhcpc 独管 eth0 并以 `-r /userdata/doorguard/last_ip` 请求上次地址,**实测连续重启 IP 稳定**(当前 192.168.2.95)。DHCP 事件因 `-S` 进 syslog(`/var/log/messages`),排障先看它。mDNS `doorguard.local` 仍是稳定入口:连不上先在 Windows 侧 `ping doorguard.local` 拿新 IP(WSL 侧 mDNS 不保证解析),再核对 env/env.sh 的 DOORGUARD_IP。**注意:S60 治理只随 restore-app.sh/dg-deploy 分发,自建固件如收编应用层必须把本版 board/rootfs-overlay 带进 buildroot overlay,否则重刷退回双栈**。**2026-12-11 v4 固件起双栈病理不再适用**:v4 网络栈=interfaces.d 仅挂 wlan0(ifupdown+wpa_supplicant)+S41 dhcpcd 主模式独管 eth0/wlan0、全系统无 udhcpc;S60 `net_govern()` 已改为「`pidof udhcpc` 不存在即跳过治理」(commit 335f721,板上实证:治理行"未发现 udhcpc…跳过"、dhcpcd 4 进程存活、wlan0 静态 .50 不掉)。板现址=wlan0 静态 192.168.2.50(用户配 dhcpcd.conf;**doorguard.local DNS 已过期失效,不再可用**)
 - **SSH**:`root` / 密码 **已脱敏**(2026-11-14 入库分层:口令在开发机记忆与本地 DEVLOG,不进公开仓;WSL 公钥已装,`dg-deploy` 免密)。注意 dropbear 主机钥**不持久化**,板子重启/重刷后 key 会变 → 开发机先 `ssh-keygen -R <板IP>` 再连(板换新 IP 后,旧 IP 的 known_hosts 条目同样要先删);**脚本化推板前还须 `ssh-keyscan -H <板IP> >> ~/.ssh/known_hosts` 预播种**,否则 dg-deploy 卡死在 ssh 交互确认(2026-10-20 实踩)
 - **重刷/裸板后恢复应用层**:`bash board/restore-app.sh [板IP]`(WSL 侧跑)。应用层**不烘进固件**,重刷即归零,此时 `dg-deploy` 用不了(它只做已装应用的 A/B 换槽);首次安装走这个脚本(幂等),之后日常改码再用 `dg-deploy`
-- 串口 **1500000 8N1**(不是 115200);dropbear 拒绝空密码
+- 串口 **1500000 8N1**(不是 115200);dropbear 拒绝空密码;现 **COM10**(2026-12-11 实测,旧 COM19 已失效)
 - **走查/取证工具**:仓库 `tools/board-walk/`(注入库/七页走查脚本/CPU 采样/导图,README 含坐标表与编译命令);LVGL 走查方法论与坑见该 README + `docs/superpowers/specs/2026-09-26-useredit-crash-debug.md` §8
 - **应用侧单帧导图**:`DG_WALK_DUMP_DIR=<dir>` 启动后 `touch /tmp/dg_shot` → `<dir>/dg_screen.raw`(720x1280×4B)
 
@@ -254,13 +266,15 @@ RK_UPDATE=y ./build.sh firmware # 打包 update.img
 
 ### 7.2 局域网访问(2026-10-14 随路由器直连更新)
 
-- web 上位机:http://doorguard.local(默认 80,板端 mDNS 服务广播,Windows 解析
-  实测可达;IP 直连 http://192.168.2.95 等价,租约漂移后以 doorguard.local 为准)。
-  非 root 回退 8080 时为 http://doorguard.local:8080
-- 板网络现状:网线直连路由器,eth0 DHCP;net_cfg 开机按 cur_config.json →
-  default.json 的 network 段应用(现无覆盖,出厂 dhcp)。2026-09-27 之前的
-  「Windows ICS 纯静态、切 DHCP 必失联」约束已随环境切换作废;新风险是**地址
-  漂移**而非失联——web 端/设备端改静态 IP 或换网段前,仍须先确认新地址可达再提交
+- web 上位机:http://<板IP>(默认 80,非 root 回退 8080 时加端口)。板端 mDNS 通告
+  功能仍在(开机日志「mdns 通告完成」),但 Windows 侧 doorguard.local 的 DNS 记录
+  已过期失效(2026-12-11)——**现行以 IP 直连为准** http://192.168.2.50,板 IP 以
+  `/etc/dhcpcd.conf`(wlan0 静态)为准,变更后同步 env/env.sh 的 DOORGUARD_IP
+- 板网络现状(v4,2026-12-11):wlan0 静态 192.168.2.50(用户配 /etc/dhcpcd.conf),
+  eth0 无线缆由 dhcpcd 待命;net_cfg 开机按 cur_config.json → default.json 的
+  network 段应用(现无覆盖,出厂 dhcp)。2026-09-27 之前的「Windows ICS 纯静态、
+  切 DHCP 必失联」约束已随环境切换作废;**net_cfg 的静态 IP 应用路径在 v4 上未验,
+  web 端改静态 IP 前先在板端确认**(v4 的 DHCP 全归 dhcpcd,避免再造一个客户端)
 
 ### 7.3 板上 UI 走查环境(2026-09-28 实测定版)
 

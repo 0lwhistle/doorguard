@@ -28,10 +28,10 @@ if [ -z "${DG_TC_ROOT:-}" ]; then
         fi
     done
 fi
-# 板子 IP:dg-deploy 可省参数。板走路由器 DHCP(2026-10-14 起),地址可能随租约
-# 漂移——Windows 侧 ping doorguard.local(mDNS)拿新地址后 export DOORGUARD_IP 或改这里
-# (2026-10-20 起板上 S60 网络治理以 -r 请求同址,漂移应大幅收敛,但机制仍是 DHCP)
-export DOORGUARD_IP="${DOORGUARD_IP:-192.168.2.95}"
+# 板子 IP:dg-deploy 可省参数。2026-12-11 起板现役固件 v4-wifi,wlan0 静态
+# 192.168.2.50(用户配 /etc/dhcpcd.conf,跨重启稳定);doorguard.local 的 DNS
+# 记录已过期失效。旧 DHCP 漂移口径见 DEV_HANDBOOK §4
+export DOORGUARD_IP="${DOORGUARD_IP:-192.168.2.50}"
 
 # 构建目录(WSL 内默认放 ext4):编译耗时大头是 /mnt/c drvfs 的慢 I/O,不是编译
 # (2026-09-29 实测:盘内空跑 configure 62s + 空跑 build 44s,编译本身仅十几秒;

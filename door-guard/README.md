@@ -10,7 +10,7 @@ source env/env.sh            # 仓库根执行
 dg-build                     # 板上(aarch64)构建,-c 全新配置
 dg-build-pc [-r]             # PC 模拟器(SDL2 720×1280),调 UI 一律先过模拟器
 dg-test [--tsan]             # 宿主 ctest 全量(静态注册 55:36 dg_add_test+16 add_test+3 demo,以 `ctest -N` 实跑为准);--tsan 并发检查
-dg-deploy [-r] <IP>          # 推板运行(目标取 $DOORGUARD_IP,env/env.sh 缺省 192.168.2.95;漂移时以 doorguard.local 为准)
+dg-deploy [-r] <IP>          # 推板运行(目标取 $DOORGUARD_IP,env/env.sh 缺省 192.168.2.50;doorguard.local 已失效)
 dg-ota-upload <IP> <包>       # OTA 上传+校验闭环
 tests/web/web_test.sh        # web 上位机功能验收
 ```

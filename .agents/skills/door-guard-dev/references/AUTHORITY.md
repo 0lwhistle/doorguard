@@ -38,7 +38,7 @@
 | DG_FEATURE_MAX=2048 | grep "define DG_FEATURE_MAX" door-guard/proto/types.h | 2048 | 2026-11-14 |
 | face.face_dup_threshold 默认 0.50 | grep "dup_threshold" door-guard/services/config/cfg.c | 0.50 | 2026-11-14 |
 | web_stream 10fps | grep "define STREAM_FPS" door-guard/services/web/web_stream.c \| tr -s " " | STREAM_FPS 10 | 2026-11-14 |
-| DOORGUARD_IP 缺省 .95 | grep "DOORGUARD_IP:-" env/env.sh | 192.168.2.95 | 2026-11-14 |
+| DOORGUARD_IP 缺省 .50 | grep "DOORGUARD_IP:-" env/env.sh | 192.168.2.50 | 2026-12-11 |
 
 ## 灭绝词汇表（现行声明命中即漂移报警；历史区命中属预期，人工判断）
 - EV_ENROLL_DONE（2026-11-18 retire：2026-11-18:events.h 无此事件(活契约=EV_ENROLL_RESULT),architecture.md 事件命名示例误引已销账）
@@ -87,3 +87,5 @@
 - 2026-11-18 L3 工作流重构+二轮审计收口：P-A 三代理审计抓出 11-14 漏网漂移并全部销账（sdk-guide 横幅、DEV_HANDBOOK 技术栈行/流转勘误+§7 新增剧本路由与 doc-authority 纪律、architecture liveness/EV_ENROLL_DONE、PROJECT_PLAN auth_provider/chrony/指纹 IC 实况/SSOT 让位 AUTHORITY、spec-auth device_config、spec-ui §4 目录树、net README、README 死指针）；灭绝词 retire liveness(裸词)+EV_ENROLL_DONE；历史区白名单补 5 项；路由表新增「本地层指针」行。
 - 2026-11-14 L3 全仓审计收口：文档漂移 45 条修复（df6b1be）、PROJECT_PLAN+DEV_HANDBOOK 脱敏入库（6447c32）、AUTHORITY.md 建立、灭绝词汇表录入 11 词。
 - 2026-11-14 L2 文档权威层落地:AUTHORITY.md 建立(11 灭绝词/6 注册表行/5 行级豁免);首轮 verify 抓出并修复 9 处 .96 缺省 IP 残留+PROJECT_PLAN liveness 残留销账
+- 2026-11-21 L3 审查战役修复包 5 commits(14262a6..6ace9f0/主克隆 0eb09ef..258f156):PBKDF2 迭代 10000→100000(spec-database §3 同步)+web_port 域 [1024,65535]→[1,65535]+device_config 新键 had_admin/fp_mismatch(spec-network 同步)+i18n 新键 2 条+events.h auth_flags 语义增强;scan 现行声明 0,verify exit=0
+- 2026-12-11 L2 v4 wifi 固件上板销账:DOORGUARD_IP 缺省 .95→.50(env.sh/restore-app.sh/两 README/freeze_probe/AUTHORITY 注册表行 6 处)+doorguard.local 口径改「DNS 已过期,以 IP 直连为准」(DEV_HANDBOOK §4/§7.2+两 README)+S60 net_govern v4 兼容(pidof udhcpc 判代,commit 335f721)+DEV_HANDBOOK §3 重写(现役 v4-wifi/B4 降留档:网络栈/依赖面缺口 librockiva+libjpeg.so.8//userdata 非独立分区/串口 COM10/os-release 版本串疑点);verify exit=0
