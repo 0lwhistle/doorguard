@@ -50,8 +50,18 @@ int net_cfg_rank_pick(const char (*names)[16], const unsigned *flags,
                       size_t n, const char *def_owner);
 
 /**
+ * 重复地址占用判定(纯函数,宿主可测;静态应用的多口同网段防护核心):
+ * 在 names/ips 同序候选中找"持有 ip 且接口名 != target_if"的占用者。
+ * ips[i] 为各接口当前 IPv4 点分(空串条目跳过)。
+ * 返回占用者下标;无占用(含占用者即目标口——幂等重放放行)→ DG_ERR_NOT_FOUND。
+ */
+int net_cfg_dup_scan(const char (*names)[16], const char (*ips)[16],
+                     size_t n, const char *target_if, const char *ip);
+
+/**
  * 应用配置到主接口(阻塞,数秒内返回)。成功后 out_result 带应用后的实际
- * 地址(可为 NULL)。接口不存在/命令失败 → 相应错误码。
+ * 地址(可为 NULL)。接口不存在/命令失败 → 相应错误码;静态模式下目标 IP
+ * 已被其他网口持有 → DG_ERR_STATE(多口同网段冲突防护,2026-12-11)。
  */
 int net_cfg_apply(const net_cfg_req_t *r, net_info_addr_t *out_result);
 

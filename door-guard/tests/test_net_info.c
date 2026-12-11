@@ -171,6 +171,32 @@ static void t_def_route(void)
     DG_CHECK(net_info_default_route_ifname(owner, 0) == DG_ERR_PARAM);
 }
 
+/* ---- net_cfg_dup_scan:多口同网段重复地址防护判定表 ---- */
+
+static void t_dup_scan(void)
+{
+    printf("[N6] 重复地址防护(他人占用拒绝/目标口自持放行)\n");
+
+    const char names[3][16] = { "eth0", "wlan0", "eth1" };
+    const char ips[3][16] = { "192.168.2.103", "192.168.2.50", "" };
+
+    /* 他人占用 → 拒绝并给出占用者下标(修复本体场景:eth0 持 .103,把 .103 配给 wlan0) */
+    DG_CHECK(net_cfg_dup_scan(names, ips, 3, "wlan0", "192.168.2.103") == 0);
+    /* 目标口自持 → 幂等重放放行 */
+    DG_CHECK(net_cfg_dup_scan(names, ips, 3, "wlan0", "192.168.2.50") ==
+             DG_ERR_NOT_FOUND);
+    /* 无占用 → 放行 */
+    DG_CHECK(net_cfg_dup_scan(names, ips, 3, "eth1", "192.168.2.50") ==
+             DG_ERR_NOT_FOUND);
+    /* 空表 → 无占用 */
+    DG_CHECK(net_cfg_dup_scan(names, ips, 0, "wlan0", "192.168.2.50") ==
+             DG_ERR_NOT_FOUND);
+    /* 坏参 */
+    DG_CHECK(net_cfg_dup_scan(NULL, ips, 3, "wlan0", "192.168.2.50") ==
+             DG_ERR_PARAM);
+    DG_CHECK(net_cfg_dup_scan(names, ips, 3, "wlan0", "") == DG_ERR_PARAM);
+}
+
 int main(void)
 {
     t_mask_plen();
@@ -178,5 +204,6 @@ int main(void)
     t_net_info_read();
     t_rank_pick();
     t_def_route();
+    t_dup_scan();
     DG_TEST_EXIT();
 }

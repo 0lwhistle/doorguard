@@ -277,7 +277,12 @@ RK_UPDATE=y ./build.sh firmware # 打包 update.img
   **Seekwave 驱动带 wlan1 副口(p2p 用,无 IPv4,不会被主接口规则误选)**;用户
   dhcpcd.conf 的 wlan0 static 块与 cur_config `net_*` 是**双事实源**:web 静态生效后
   dhcpcd.conf 块仅在重启时被 dhcpcd 先应用、再被应用侧 net_cfg 开机装配覆盖,终态以
-  cur_config 为准,排障时两边都要看
+  cur_config 为准,排障时两边都要看。**多口主从(2026-12-12 注)**:dhcpcd 按 ifindex
+  给 metric(eth0≈3002 < eth1≈3003 < wlan0≈3004)——插线即抢走默认路由,UI/web/mDNS/
+  图标整体一致跟到有线,拔线 5s 内回落 wlan0;**UI 静态配置绑定"当时的主口"而非固定
+  网卡**(插线开机后装配目标会变成 eth0,同 IP 已被其他口持有会被
+  net_cfg_dup_scan 拒绝);mDNS 仅从主口通告——双口跨网段时另一侧客户端拿到的通告
+  地址不可达(同 L2 无碍,产品单 LAN 场景可接受)
   eth0 无线缆由 dhcpcd 待命;net_cfg 开机按 cur_config.json → default.json 的
   network 段应用(现无覆盖,出厂 dhcp)。2026-09-27 之前的「Windows ICS 纯静态、
   切 DHCP 必失联」约束已随环境切换作废。**UI/web 配网 × v4 已实测(2026-12-11 受控

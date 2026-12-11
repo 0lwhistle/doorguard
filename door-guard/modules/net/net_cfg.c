@@ -100,6 +100,22 @@ int net_cfg_rank_pick(const char (*names)[16], const unsigned *flags,
     return first_running >= 0 ? first_running : first_up;
 }
 
+int net_cfg_dup_scan(const char (*names)[16], const char (*ips)[16],
+                     size_t n, const char *target_if, const char *ip)
+{
+    if (!names || !ips || !target_if || !ip || !ip[0])
+        return DG_ERR_PARAM;
+    for (size_t i = 0; i < n; i++) {
+        if (!ips[i][0])
+            continue;
+        if (strcmp(names[i], target_if) == 0)
+            continue;                        /* 目标口自持=幂等重放,放行 */
+        if (strcmp(ips[i], ip) == 0)
+            return (int)i;
+    }
+    return DG_ERR_NOT_FOUND;
+}
+
 /* 应用目标接口:rank_pick 三级规则——**不要求已拿到地址**(静态配置的首次
  * 应用/开机恢复恰恰发生在"接口还没地址"时;但要求真实出口或载波在位)。
  * v4 wifi 实测坑(2026-12-11):eth0/eth1 恒 UP(无载波)且 ifindex 排在
@@ -143,6 +159,45 @@ static int apply_locked(const net_cfg_req_t *r, net_info_addr_t *out_result)
     if (pick_ifname(ifname, sizeof(ifname)) != DG_OK) {
         DG_LOGW(TAG, "无可用接口(网线未插?),配置不生效");
         return DG_ERR_NOT_FOUND;
+    }
+
+    /* 多口同网段防护(2026-12-11):目标 IP 已被其他口持有 → 拒绝。
+     * 场景:插线 eth0 拿 DHCP 成为主口后,用户经 UI 静态 .50 会被三级选口
+     * 打给 eth0,而 wlan0 仍被 dhcpcd.conf 静态块钉在 .50 → 同 L2 双口同
+     * IP,ARP 漂移连接抽风。拒绝后配置已持久化(network_request 先存后用),
+     * 拔线/改址后由开机装配或再次手动应用接管 */
+    if (r->is_static) {
+        char dnames[PICK_MAX][16] = {{0}};
+        char dips[PICK_MAX][16] = {{0}};
+        size_t dn = 0;
+        struct ifaddrs *dup_ifa = NULL;
+        if (getifaddrs(&dup_ifa) == 0) {
+            for (struct ifaddrs *p = dup_ifa; p && dn < PICK_MAX;
+                 p = p->ifa_next) {
+                if (!p->ifa_name || !p->ifa_addr ||
+                    p->ifa_addr->sa_family != AF_INET)
+                    continue;
+                if (p->ifa_flags & IFF_LOOPBACK)
+                    continue;
+                char tip[64];
+                if (inet_ntop(AF_INET,
+                              &((struct sockaddr_in *)p->ifa_addr)->sin_addr,
+                              tip, sizeof(tip)) == NULL)
+                    continue;
+                snprintf(dnames[dn], sizeof(dnames[dn]), "%s", p->ifa_name);
+                snprintf(dips[dn], sizeof(dips[dn]), "%s", tip);
+                dn++;
+            }
+            freeifaddrs(dup_ifa);
+        }
+        int dup_idx = net_cfg_dup_scan((const char (*)[16])dnames,
+                                       (const char (*)[16])dips, dn,
+                                       ifname, r->ip);
+        if (dup_idx >= 0) {
+            DG_LOGW(TAG, "拒绝应用:IP %s 已被 %s 占用(多口同网段冲突防护)",
+                    r->ip, dnames[dup_idx]);
+            return DG_ERR_STATE;
+        }
     }
 
     char cmd[256];

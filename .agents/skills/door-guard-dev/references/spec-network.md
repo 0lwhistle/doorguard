@@ -160,7 +160,10 @@ chrony 是持续 slew,SNTP 是一次步进,门禁场景接受步进(时间回拨
   (`net_info_default_route_ifname`,metric 最小的 dest=0 行)②首个 UP+RUNNING
   (载波在位)③首个 UP 兜底——**不要求已有地址**(静态首次应用/开机恢复恰
   发生在无地址时,primary 的"有 IPv4"是展示口径;但 eth0/eth1 空口不得压过
-  载波在位的 wlan0);主接口展示规则同两级(属主优先,退"首个有 IPv4")
+  载波在位的 wlan0);主接口展示规则同两级(属主优先,退"首个有 IPv4")。
+  **重复地址防护(2026-12-11)**:静态应用前 `net_cfg_dup_scan` 检查目标 IP
+  是否已被非目标口持有——命中即拒绝(DG_ERR_STATE,日志点名占用口),配置仍
+  已持久化(先存后用),拔线/改址后由开机装配接管;目标口自持=幂等重放放行
 - 装配:main 服务表 `net_cfg`(依赖 config):cfg=static 才开机应用一次;
   dhcp(默认)不干预——开机配网仍由 rootfs S41dhcpcd 负责
 - 展示兜底:**任何一项取不到统一显示 `0.0.0.0`**(web /api/device、/api/network、
