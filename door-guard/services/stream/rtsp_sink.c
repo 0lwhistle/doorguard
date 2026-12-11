@@ -104,6 +104,7 @@ static pthread_mutex_t s_cli_mtx = PTHREAD_MUTEX_INITIALIZER;
 /* ---- dmabuf 映射缓存(on_frame 仅 worker 线程,无锁) ---- */
 
 static void ring_release(gpointer ud);
+static void *gst_thread_main(void *arg);
 
 static void *map_of(int fd, size_t len)
 {
