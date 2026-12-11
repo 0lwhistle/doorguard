@@ -44,11 +44,18 @@ static void *map_of(int fd, size_t size)
         if (s_maps[i].fd == fd)
             return s_maps[i].addr;
     }
-    void *p = mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0);
+    /* 双策略试探:部分导出器拒绝只读映射(EINVAL),先试 RW 再退化 RO */
+    void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (p == MAP_FAILED) {
-        DG_LOGE(TAG, "mmap fd=%d 失败:%s", fd, strerror(errno));
+        DG_LOGW(TAG, "RW mmap fd=%d 失败:%s,退化试 RO", fd, strerror(errno));
+        p = mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0);
+    }
+    if (p == MAP_FAILED) {
+        DG_LOGE(TAG, "RO mmap fd=%d 也失败:%s", fd, strerror(errno));
         return NULL;
     }
+    DG_LOGI(TAG, "mmap fd=%d 成功(%s)", fd,
+            p ? "RW" : "?");
     for (int i = 0; i < MAP_CACHE_MAX; i++) {
         if (!s_maps[i].addr) {
             s_maps[i].fd = fd;
