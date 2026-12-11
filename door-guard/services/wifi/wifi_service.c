@@ -489,6 +489,9 @@ static void do_scan(void)
 }
 
 /* 常驻 worker:串行消费 scan/join/remove(启动期建一次,运行时零创建) */
+static int join_sync(const char *ssid, const char *psk);
+static int remove_sync(const char *ssid);
+
 static void *req_worker(void *arg)
 {
     (void)arg;
