@@ -51,6 +51,11 @@ typedef struct {
 
 int net_info_read(net_info_addr_t *out);
 
+/** 默认路由属主接口名(如 "wlan0";/proc/net/route 中 dest=0 且 metric 最小
+ *  的行——内核按 metric 决定真实出口,双网卡(v4 wifi)下它是配置/展示/通告
+ *  该"跟谁走"的权威答案)。无默认路由 → DG_ERR_NOT_FOUND */
+int net_info_default_route_ifname(char *out, size_t cap);
+
 #ifdef __cplusplus
 }
 #endif

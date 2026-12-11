@@ -39,6 +39,17 @@ int net_cfg_mask_plen(const char *mask);
 int net_cfg_validate(const net_cfg_req_t *r);
 
 /**
+ * 配置目标接口选口规则(纯函数,宿主可测;pick_ifname 的判定核心):
+ *  ① def_owner(默认路由属主,见 net_info_default_route_ifname)在候选中 → 选它;
+ *  ② 否则首个 UP|RUNNING(载波在位)候选;
+ *  ③ 否则首个候选(仅 UP 兜底)。
+ * names/flags 同序等长;n=候选数;def_owner 可为 NULL/空串(无默认路由)。
+ * 返回选中下标;无候选 → DG_ERR_NOT_FOUND。
+ */
+int net_cfg_rank_pick(const char (*names)[16], const unsigned *flags,
+                      size_t n, const char *def_owner);
+
+/**
  * 应用配置到主接口(阻塞,数秒内返回)。成功后 out_result 带应用后的实际
  * 地址(可为 NULL)。接口不存在/命令失败 → 相应错误码。
  */

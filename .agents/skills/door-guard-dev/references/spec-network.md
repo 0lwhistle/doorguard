@@ -155,9 +155,12 @@ chrony 是持续 slew,SNTP 是一次步进,门禁场景接受步进(时间回拨
   (点分;gw 空串 = 不下发默认路由)。**配置 = 期望值**,实际地址永远以 net_info 读取为准
 - 应用:`modules/net/net_cfg`——静态先 `dhcpcd -x <if>` 释放租约并移出 dhcpcd 管理
   (否则 dhcpcd 会按租约周期覆盖手动地址),再 `ip addr add ip/plen` + `ip route replace default`;
-  回 DHCP 则清残留后 `dhcpcd -n <if>`(主进程不在才补后台实例)。应用目标接口 =
-  第一个非环回 UP 接口(**不要求已有地址**——静态首次应用/开机恢复恰发生在无地址时,
-  net_info 的 primary 规则要求有 IPv4,那条是展示用的)
+  回 DHCP 则清残留后 `dhcpcd -n <if>`(主进程不在才补后台实例)。应用目标接口
+  (`net_cfg_rank_pick` 三级规则,2026-12-11 v4 wifi 兼容)= ①默认路由属主
+  (`net_info_default_route_ifname`,metric 最小的 dest=0 行)②首个 UP+RUNNING
+  (载波在位)③首个 UP 兜底——**不要求已有地址**(静态首次应用/开机恢复恰
+  发生在无地址时,primary 的"有 IPv4"是展示口径;但 eth0/eth1 空口不得压过
+  载波在位的 wlan0);主接口展示规则同两级(属主优先,退"首个有 IPv4")
 - 装配:main 服务表 `net_cfg`(依赖 config):cfg=static 才开机应用一次;
   dhcp(默认)不干预——开机配网仍由 rootfs S41dhcpcd 负责
 - 展示兜底:**任何一项取不到统一显示 `0.0.0.0`**(web /api/device、/api/network、

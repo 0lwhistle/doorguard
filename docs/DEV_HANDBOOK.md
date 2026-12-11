@@ -273,11 +273,15 @@ RK_UPDATE=y ./build.sh firmware # 打包 update.img
   功能仍在(开机日志「mdns 通告完成」),但 Windows 侧 doorguard.local 的 DNS 记录
   已过期失效(2026-12-11)——**现行以 IP 直连为准** http://192.168.2.50,板 IP 以
   `/etc/dhcpcd.conf`(wlan0 静态)为准,变更后同步 env/env.sh 的 DOORGUARD_IP
-- 板网络现状(v4,2026-12-11):wlan0 静态 192.168.2.50(用户配 /etc/dhcpcd.conf),
+- 板网络现状(v4,2026-12-11):wlan0 静态 192.168.2.50(用户配 /etc/dhcpcd.conf);
+  **Seekwave 驱动带 wlan1 副口(p2p 用,无 IPv4,不会被主接口规则误选)**;用户
+  dhcpcd.conf 的 wlan0 static 块与 cur_config `net_*` 是**双事实源**:web 静态生效后
+  dhcpcd.conf 块仅在重启时被 dhcpcd 先应用、再被应用侧 net_cfg 开机装配覆盖,终态以
+  cur_config 为准,排障时两边都要看
   eth0 无线缆由 dhcpcd 待命;net_cfg 开机按 cur_config.json → default.json 的
   network 段应用(现无覆盖,出厂 dhcp)。2026-09-27 之前的「Windows ICS 纯静态、
-  切 DHCP 必失联」约束已随环境切换作废;**net_cfg 的静态 IP 应用路径在 v4 上未验,
-  web 端改静态 IP 前先在板端确认**(v4 的 DHCP 全归 dhcpcd,避免再造一个客户端)
+  切 DHCP 必失联」约束已随环境切换作废;net_cfg 静态应用路径已随选口规则修复
+  具备 v4 兼容性(2026-12-11,web 改静态可先试,出问题 ssh 直连按 dhcpcd.conf 恢复)
 
 ### 7.3 板上 UI 走查环境(2026-09-28 实测定版)
 

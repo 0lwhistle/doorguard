@@ -83,26 +83,57 @@ int net_cfg_validate(const net_cfg_req_t *r)
     return DG_OK;
 }
 
-/* 应用目标接口:第一个非环回且 UP 的接口——**不要求已拿到地址**。
- * 静态配置的首次应用/开机恢复恰恰发生在"接口还没地址"时(net_info 的
- * primary 规则要求有 IPv4,那条规则是给展示用的,不适用于配置写入) */
+int net_cfg_rank_pick(const char (*names)[16], const unsigned *flags,
+                      size_t n, const char *def_owner)
+{
+    int first_up = -1, first_running = -1;
+    for (size_t i = 0; i < n; i++) {
+        if (def_owner && def_owner[0] && strcmp(names[i], def_owner) == 0)
+            return (int)i;                    /* ① 默认路由属主(真实出口) */
+        if (first_up < 0)
+            first_up = (int)i;                /* ③ 兜底候选:首个 UP */
+        if (first_running < 0 && (flags[i] & IFF_RUNNING))
+            first_running = (int)i;           /* ② 载波在位候选 */
+    }
+    if (first_up < 0)
+        return DG_ERR_NOT_FOUND;
+    return first_running >= 0 ? first_running : first_up;
+}
+
+/* 应用目标接口:rank_pick 三级规则——**不要求已拿到地址**(静态配置的首次
+ * 应用/开机恢复恰恰发生在"接口还没地址"时;但要求真实出口或载波在位)。
+ * v4 wifi 实测坑(2026-12-11):eth0/eth1 恒 UP(无载波)且 ifindex 排在
+ * wlan0 之前,旧"首个 UP"规则会选中空口——静态配置打错网卡永不生效 */
+#define PICK_MAX 16
 static int pick_ifname(char *out, size_t cap)
 {
     struct ifaddrs *ifa = NULL;
     if (getifaddrs(&ifa) != 0)
         return DG_ERR_IO;
-    int rc = DG_ERR_NOT_FOUND;
-    for (struct ifaddrs *p = ifa; p; p = p->ifa_next) {
+
+    char names[PICK_MAX][16];
+    unsigned flags[PICK_MAX];
+    size_t n = 0;
+    for (struct ifaddrs *p = ifa; p && n < PICK_MAX; p = p->ifa_next) {
         if (!p->ifa_name)
             continue;
         if ((p->ifa_flags & IFF_LOOPBACK) || !(p->ifa_flags & IFF_UP))
             continue;
-        snprintf(out, cap, "%s", p->ifa_name);
-        rc = DG_OK;
-        break;
+        snprintf(names[n], sizeof(names[n]), "%s", p->ifa_name);
+        flags[n] = p->ifa_flags;
+        n++;
     }
     freeifaddrs(ifa);
-    return rc;
+
+    char owner[64] = "";
+    (void)net_info_default_route_ifname(owner, sizeof(owner));
+    int idx = net_cfg_rank_pick(names, flags, n, owner);
+    if (idx < 0) {
+        DG_LOGW(TAG, "无可用接口(网线未插?),配置不生效");
+        return DG_ERR_NOT_FOUND;
+    }
+    snprintf(out, cap, "%s", names[idx]);
+    return DG_OK;
 }
 
 /* 应用主体(持锁调用)。成功返回 DG_OK 并经 out_result 回实际地址 */

@@ -28,14 +28,18 @@ web 上位机(HTTP+WS+OTA 收包)、mDNS(UDP)、NTP(SNTP)的全部网络 I/O
 ## 接口
 
 ```c
-/* net_info:地址/在线状态(只读;未拿到地址统一 "0.0.0.0" + have_ip=false) */
+/* net_info:地址/在线状态(只读;未拿到地址统一 "0.0.0.0" + have_ip=false)
+ * 主接口规则两级(2026-12-11 v4 wifi):默认路由属主优先,退"首个有 IPv4" */
 int net_info_primary_ipv4(char *out, size_t cap);
 int net_info_primary_ifname(char *out, size_t cap);
 int net_info_read(net_info_addr_t *out);   // ip/mask/gw 一次读齐(gw 读 /proc/net/route)
+int net_info_default_route_ifname(char *out, size_t cap);  // 默认路由属主(metric 最小)
 
 /* net_cfg:静态/DHCP 配置应用(阻塞 system 与 dhcpcd 协调;UI 线程禁调) */
 int net_cfg_mask_plen(const char *mask);            // 点分掩码→前缀,纯函数可测
 int net_cfg_validate(const net_cfg_req_t *r);       // 请求合法性
+int net_cfg_rank_pick(const char (*names)[16], const unsigned *flags,
+                      size_t n, const char *def_owner);  // 选口规则纯函数可测
 int net_cfg_apply(const net_cfg_req_t *r, net_info_addr_t *out);  // 独立线程调用
 int net_cfg_apply_saved(void);                      // 开机装配(cfg=static 才应用)
 

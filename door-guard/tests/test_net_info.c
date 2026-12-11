@@ -1,17 +1,19 @@
 /*
  * test_net_info.c — 网络信息/配置纯逻辑测试(宿主)
  *
- * 覆盖:net_cfg 掩码转前缀与请求校验的完整判定表、net_info_read 的
- * 0.0.0.0 兜底语义(宿主机至少有 lo,无主接口时三地址必须全为
- * "0.0.0.0" 且 have_ip=false——2026-09-27 网络配置需求的核心契约)、
- * 有接口时地址为合法点分且非链路本地。apply()(真实 system 改网络)
- * 不在宿主测——那是推板后的板上验收项。
+ * 覆盖:net_cfg 掩码转前缀与请求校验的完整判定表、net_cfg_rank_pick 选口
+ * 规则判定表(默认路由属主 > UP+RUNNING > 首个 UP;v4 wifi 双网卡兼容,
+ * 2026-12-11)、net_info_read 的 0.0.0.0 兜底语义(宿主机至少有 lo,无主
+ * 接口时三地址必须全为 "0.0.0.0" 且 have_ip=false——2026-09-27 网络配置
+ * 需求的核心契约)、有接口时地址为合法点分且非链路本地。apply()(真实
+ * system 改网络)不在宿主测——那是推板后的板上验收项。
  */
 #include "dg_test.h"
 
 #include "net_cfg.h"
 #include "net_info.h"
 
+#include <net/if.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -117,10 +119,64 @@ static void t_net_info_read(void)
     DG_CHECK(net_info_read(NULL) == DG_ERR_PARAM);
 }
 
+/* ---- net_cfg_rank_pick:配置目标选口规则判定表 ----
+ * 背景(2026-12-11 v4 wifi 实测):eth0/eth1 恒 UP(无载波)且枚举序在
+ * wlan0 之前,旧"首个 UP"规则把静态配置打到空口永不生效 */
+
+static void t_rank_pick(void)
+{
+    printf("[N4] 配置目标选口(默认路由属主>UP+RUNNING>首个 UP)\n");
+
+    const char names[2][16] = { "eth0", "wlan0" };
+    const unsigned f_norun[2] = { IFF_UP, IFF_UP };            /* 双口皆空口 */
+    const unsigned f_eth_norun[2] = { IFF_UP, IFF_UP | IFF_RUNNING };
+    const unsigned f_run[2] = { IFF_UP | IFF_RUNNING, IFF_UP | IFF_RUNNING };
+
+    /* ① 默认路由属主优先(即使排位靠后) */
+    DG_CHECK(net_cfg_rank_pick(names, f_run, 2, "wlan0") == 1);
+    DG_CHECK(net_cfg_rank_pick(names, f_run, 2, "eth0") == 0);
+    /* ①' 属主缺席(如 ppp0):退 ② */
+    DG_CHECK(net_cfg_rank_pick(names, f_run, 2, "ppp0") == 0);
+    DG_CHECK(net_cfg_rank_pick(names, f_run, 2, NULL) == 0);
+    DG_CHECK(net_cfg_rank_pick(names, f_run, 2, "") == 0);
+    /* ② 修复本体:eth0 空口(UP 无 RUNNING)不得压过载波在位的 wlan0 */
+    DG_CHECK(net_cfg_rank_pick(names, f_eth_norun, 2, "") == 1);
+    DG_CHECK(net_cfg_rank_pick(names, f_eth_norun, 2, "ppp0") == 1);
+    /* ②' 有线在线场景不受影响:eth0 载波在位仍优先(枚举序首) */
+    DG_CHECK(net_cfg_rank_pick(names, f_run, 2, "") == 0);
+    /* ③ 全空口:首个 UP 兜底(旧语义,配置至少有落点并带回读校验) */
+    DG_CHECK(net_cfg_rank_pick(names, f_norun, 2, "") == 0);
+    /* ④ 空候选/越界:NOT_FOUND */
+    DG_CHECK(net_cfg_rank_pick(names, f_run, 0, "") == DG_ERR_NOT_FOUND);
+}
+
+/* ---- net_info_default_route_ifname:默认路由属主(宿主环境实读契约) ---- */
+
+static void t_def_route(void)
+{
+    printf("[N5] 默认路由属主(实读 /proc/net/route)\n");
+    char owner[16] = "";
+    int rc = net_info_default_route_ifname(owner, sizeof(owner));
+
+    DG_CHECK(rc == DG_OK || rc == DG_ERR_NOT_FOUND);
+    if (rc == DG_OK) {
+        DG_CHECK(owner[0] != '\0');
+        DG_CHECK(strcmp(owner, "lo") != 0);     /* 环回永远不持有默认路由 */
+        /* 新规则一致性:有默认路由时主接口必须=属主(fix #2 的跨函数契约) */
+        char primary[16] = "";
+        if (net_info_primary_ifname(primary, sizeof(primary)) == DG_OK)
+            DG_CHECK(strcmp(owner, primary) == 0);
+    }
+    DG_CHECK(net_info_default_route_ifname(NULL, 16) == DG_ERR_PARAM);
+    DG_CHECK(net_info_default_route_ifname(owner, 0) == DG_ERR_PARAM);
+}
+
 int main(void)
 {
     t_mask_plen();
     t_validate();
     t_net_info_read();
+    t_rank_pick();
+    t_def_route();
     DG_TEST_EXIT();
 }
