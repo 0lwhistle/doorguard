@@ -79,6 +79,7 @@ static struct {
     void (*factory_set_permissions)(gpointer factory, gpointer permissions);
     gpointer (*server_get_session_pool)(gpointer server);
     void (*session_pool_set_max_sessions)(gpointer pool, guint max);
+    guint (*session_pool_cleanup)(gpointer pool);
     void (*client_set_content_length_limit)(gpointer client, guint limit);
     void (*server_set_auth)(gpointer server, gpointer auth);
     void (*client_close)(gpointer client);
@@ -238,6 +239,7 @@ static bool load_rtspserver(void)
     SYM(factory_set_permissions, "gst_rtsp_media_factory_set_permissions");
     SYM(server_get_session_pool, "gst_rtsp_server_get_session_pool");
     SYM(session_pool_set_max_sessions, "gst_rtsp_session_pool_set_max_sessions");
+    SYM(session_pool_cleanup, "gst_rtsp_session_pool_cleanup");
     SYM(client_set_content_length_limit, "gst_rtsp_client_set_content_length_limit");
     SYM(server_set_auth, "gst_rtsp_server_set_auth");
     SYM(client_close, "gst_rtsp_client_close");
@@ -431,6 +433,15 @@ static int start_loop(void)
     return DG_OK;
 }
 
+/* 会话池清扫(15s,仅 gst 循环线程):急断客户端的会话上游惰性回收,
+ * 12-12 实测三并发急断后新观看者被卡到进程重启——周期 cleanup 放过期会话,
+ * shared media 随最后一个死会话走 unprepared,状态自愈 */
+static gboolean session_sweep(gpointer pool)
+{
+    s_fn.session_pool_cleanup(pool);
+    return TRUE;                         /* TRUE=保留定时源 */
+}
+
 static void *gst_thread_main(void *arg)
 {
     (void)arg;
@@ -463,6 +474,10 @@ static int rtsp_start(void *ud)
     /* M2 拍板:真观看名额=会话池上限 2(哑连接不建会话不占名额) */
     gpointer pool = s_fn.server_get_session_pool(s_server);
     s_fn.session_pool_set_max_sessions(pool, RTSP_MAX_SESSIONS);
+    GSource *sweep = g_timeout_source_new_seconds(15);
+    g_source_set_callback(sweep, session_sweep, pool, NULL);
+    g_source_attach(sweep, s_ctx);       /* 挂到自建 context(loop 线程分发) */
+    g_source_unref(sweep);
     s_fn.mounts_add_factory(s_mounts, RTSP_MOUNT_PATH, s_factory);
     g_signal_connect_data(s_server, "client-connected",
                           G_CALLBACK(on_client_connected), NULL, NULL, 0);

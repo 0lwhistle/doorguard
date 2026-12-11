@@ -29,11 +29,17 @@ services/stream/
 - **帧源**:camera_latest_dmabuf → mmap→memcpy 进 3 槽帧环(S2 硬规则;E1 实测
   无需 DMA_BUF_IOCTL_SYNC,拷贝 0.9ms/帧)→ wrapped_full 投 appsrc;
   mpph264enc 吃系统内存 NV12(板上试管实测)
-- **鉴权**:basic(admin/口令)fail-closed——口令未配=拒绝起听;token=
-  media-factory-access;走 auth_add_basic(板 1.22 无 scope 类符号,strings 实测)
+- **鉴权**:digest(admin/口令)fail-closed——口令未配=拒绝起听;supported
+  methods 钉死 DIGEST(S3 拍板,LAN 嗅探不得口令);权限走 role+permissions
+  点号模型(1.22 check_factory 要求,连字符布尔 token 实测 401)
+- **安全残余(12-12 审查 S1 记档)**:RTSP 面无按 IP 限速/锁定/失败审计——
+  rtspserver 不暴露该钩子,与 web 面 5 次/60s 先例不对齐是有意取舍(LAN 威胁
+  模型+默认关+fail-closed 口令兜底);**部署指引:口令用 ≥12 字符随机串**。
+  哑连接软顶 8 只防 fd 耗尽,不承诺抗 LAN DoS
 - **加载边界(M2)**:libgstrtspserver dlsym 18 符号,库缺席→UNSUPPORTED 降级,
   应用照常加载;核心 gst+gstapp 直链(v4 rootfs 现役)
 - **S3 计数**:camera 锁存改 atomic 计数,latest_dmabuf 变纯读取;dg_preview
   三处配对声明;rtsp sink 经 on_viewers 跨零回调配对 request——订阅归零旋转即停
-- **per-client 上限 2**:server client-connected 强制 close 超编连接
+- **观看名额 2**:会话池 max-sessions 强制(M2 拍板:哑连接不占名额);
+  另有裸连接软顶 8(accept 级,防 fd 耗尽)
 - 20fps@720p,幅面由 DG_CAM_ROT 推,码率键 rtsp.bitrate_kbps
