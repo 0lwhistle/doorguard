@@ -34,6 +34,12 @@ typedef struct dg_stream_sink {
      * 只读窗口, sink 不留指针——要保留自行拷贝(camera.h 同款契约)
      */
     void (*on_frame)(const camera_frame_t *f, void *ud);
+    /**
+     * 本 sink 订阅跨零回调(可 NULL):0→>0 时 total>0,归零时 total=0。
+     * core 锁外调用(可能来自 gst/业务线程);rtsp sink 据此配对
+     * camera_dmabuf_request(S3 计数),ws sink 用不到
+     */
+    void (*on_viewers)(int total, void *ud);
     void *ud;
 } dg_stream_sink_t;
 

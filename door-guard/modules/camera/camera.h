@@ -85,8 +85,15 @@ typedef struct {
     int slot;                  /**< 槽位键(0..VID_BUF_CNT-1) */
 } camera_dmabuf_t;
 
-/** 最近一帧已旋转 NV12(无则 NULL;指针指向模块静态存储,勿持有) */
+/** 最近一帧已旋转 NV12(无则 NULL;指针指向模块静态存储,勿持有)。
+ * 纯读取:2026-12-12 起不再隐式锁存旋转(原粘滞锁存有「软渲染回退下
+ * RGA 旋转常驻」的隐性常开成本,12-11 S3 拍板改计数) */
 const camera_dmabuf_t *camera_latest_dmabuf(void);
+
+/** 直通旋转兴趣计数(2026-12-12,S3 拍板:锁存改计数):plane 预览
+ * (dg_preview)与 RTSP sink 各自 on=true/off=false 配对声明,计数归零
+ * 即停旋转(无人零开销)。可跨线程(原子计数) */
+void camera_dmabuf_request(bool on);
 
 /** 标记正被 plane 扫描的槽位;slot<0 取消占用(hide/离开预览页) */
 void camera_dmabuf_mark_shown(int slot);

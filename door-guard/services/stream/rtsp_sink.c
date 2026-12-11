@@ -1,43 +1,58 @@
 /*
- * rtsp_sink.c — RTSP H264 sink 板实现(2026-12-12)
+ * rtsp_sink.c — RTSP H264 sink 板实现(2026-12-12 P2 全量)
  *
- * 阶段:E2 骨架(2026-12-12)。试验管 videotestsrc→mpph264enc→rtph264pay
- * 验证 gst_init 与门禁应用线程共存 + rtspserver 独立 GLib 循环线程 + 客户端
- * 连断回调回写 stream_core 订阅记账。相机帧接入(appsrc+dmabuf memcpy,
- * E1 结论:无需 SYNC,拷贝 0.9ms/帧)在下一步。
+ * 架构:gst_init 与门禁应用共存(E2 实测无冲突);rtspserver 独立 GLib 循环
+ * 线程+专用 context;libgstrtspserver 走 dlsym(M2 加载边界:库缺席→本 sink
+ * 降级无效+WARN,应用照常加载)。核心 gst + libgstapp 直链(v4 rootfs 现役)。
  *
- * 加载边界(M2 拍板):核心 gst(gstreamer/glib/gobject 板上现役,直链);
- * libgstrtspserver v4 rootfs 缺席→dlopen 探测失败即 DG_ERR_UNSUPPORTED
- * 降级,应用照常加载。安全基线(拍板:默认关+鉴权强制)在配置键化时落位,
- * 本骨架经 DG_RTSP_E2 环境门显式开启,默认不起听。
+ * 帧源(S2 环规则+E1 实测):core worker 派发时经 camera_latest_dmabuf() 取
+ * 已旋转 NV12 → mmap→memcpy 进私有帧环(禁零拷贝 wrap mmap 指针——4 槽
+ * ~133ms 重写,编码器异步消费必撕裂;E1 实测无需 DMA_BUF_IOCTL_SYNC,拷贝
+ * 0.9ms/帧)→ gst_buffer_new_wrapped_full 进 appsrc。共享工厂 media 生命周期
+ * =客户端有无(首客户端 media-constructed、末客户端 unprepared),天然映射
+ * 「无人停推」:on_viewers 配对 camera_dmabuf_request,订阅归零旋转即停。
  *
- * 线程契约:GLib 回调(media-constructed/unprepared)在 gst 线程触发,回写
- * stream_core 订阅计数(带锁,契约允许任意线程)。共享工厂下 media 生命周期
- * =客户端有无(首客户端 construct、末客户端 removed),天然映射「无人停推」。
- * 已知留账:per-客户端上限 2(拍板)需 server 侧 client 过滤,P2 全量补。
+ * 安全基线(12-11 拍板):rtsp.enabled 默认 0;鉴权 fail-closed(口令未配=
+ * 拒绝起听);客户端上限 2(server client-connected 强制 close 超编连接);
+ * basic 鉴权用户名恒 admin。实验门 DG_RTSP_E2 退役,行为由配置键驱动。
  */
+#define _GNU_SOURCE
 #include "rtsp_sink.h"
 
+#include "camera.h"
+#include "cfg.h"
 #include "dg_log.h"
 #include "err.h"
 #include "stream_core.h"
 
 #include <dlfcn.h>
+#include <errno.h>
 #include <glib.h>
 #include <gst/gst.h>
+#include <gst/app/gstappsrc.h>
 #include <gst/rtsp-server/rtsp-server.h>
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 
 static const char *TAG = "[RTSP]";
 
-#define RTSP_MOUNT_PATH "/door"
-#define RTSP_PORT       "8554"
+#define RTSP_MOUNT_PATH  "/door"
+#define RTSP_USER        "admin"
+#define RTSP_CLIENT_CAP  2         /* 拍板:客户端上限 2 */
+#define RTSP_RING_SLOTS  3         /* 帧环:编码消费 << 50ms 周期,3 槽余量足 */
+#define RTSP_MAP_CACHE   8
 
-/* rtspserver 函数表(唯一 dlsym 面;结构体/枚举走头文件,不引链接依赖) */
+typedef struct {
+    uint8_t *mem;                  /* NV12 帧私有缓冲(g_malloc) */
+    bool busy;                     /* 已投递未归还(编码器持有) */
+} ring_slot_t;
+
+/* rtspserver 函数表(唯一 dlsym 面;类型走头文件,不引链接依赖) */
 static struct {
     gpointer (*server_new)(void);
     void (*server_set_address)(gpointer server, const gchar *address);
@@ -50,41 +65,129 @@ static struct {
     gpointer (*factory_new)(void);
     void (*factory_set_launch)(gpointer factory, const gchar *launch);
     void (*factory_set_shared)(gpointer factory, gboolean shared);
+    gpointer (*media_get_element)(gpointer media);
+    gpointer (*auth_new)(void);
+    gpointer (*auth_make_basic)(const gchar *user, const gchar *pass);
+    void (*auth_add_scope)(gpointer auth, gpointer scope);
+    gpointer (*scope_new)(gpointer basic, gpointer token);
+    gpointer (*token_new)(const gchar *first_prop, ...);
+    void (*server_set_auth)(gpointer server, gpointer auth);
+    void (*client_close)(gpointer client);
 } s_fn;
-static void *s_lib;                      /* gst 类型系统不可卸载,持到最后 */
+static void *s_lib;                /* gst 类型系统不可卸载,持到进程结束 */
 
-static gpointer s_server, s_mounts, s_factory;
+static gpointer s_server, s_mounts, s_factory, s_auth;
 static GMainContext *s_ctx;
 static GMainLoop *s_loop;
 static pthread_t s_gst_tid;
 static bool s_up;
 
-static void *gst_thread_main(void *arg)
+static atomic_uintptr_t s_appsrc;  /* media 构造时抓取;unprepared 时撤销 */
+static uint32_t s_last_seq;        /* 已编码帧 seq 去重 */
+static size_t s_frame_bytes;       /* NV12 帧字节数(stride*(h+h/2)) */
+static size_t s_map_len;           /* 页对齐映射长度(必须 <= 分配值) */
+
+static ring_slot_t s_ring[RTSP_RING_SLOTS];
+static pthread_mutex_t s_ring_mtx = PTHREAD_MUTEX_INITIALIZER;
+
+/* dmabuf 映射缓存(池 4 fd 轮转;on_frame 只在 worker 线程,无锁) */
+static struct {
+    int fd;
+    void *addr;
+} s_maps[RTSP_MAP_CACHE];
+
+/* 客户端跟踪(上限强制;回调在 gst 线程,自持锁) */
+static gpointer s_clients[RTSP_CLIENT_CAP + 4];
+static int s_nclients;
+static pthread_mutex_t s_cli_mtx = PTHREAD_MUTEX_INITIALIZER;
+
+/* ---- dmabuf 映射缓存(on_frame 仅 worker 线程,无锁) ---- */
+
+static void ring_release(gpointer ud);
+
+static void *map_of(int fd, size_t len)
 {
-    (void)arg;
-    g_main_loop_run(s_loop);             /* 附着的 server watch 在此分发 */
+    for (int i = 0; i < RTSP_MAP_CACHE; i++) {
+        if (s_maps[i].fd == fd)
+            return s_maps[i].addr;
+        if (!s_maps[i].fd) {
+            void *p = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED,
+                           fd, 0);
+            if (p == MAP_FAILED) {
+                DG_LOGW(TAG, "mmap fd=%d 失败:%s", fd, strerror(errno));
+                return NULL;
+            }
+            s_maps[i].fd = fd;
+            s_maps[i].addr = p;
+            return p;
+        }
+    }
+    DG_LOGW(TAG, "映射缓存满(>%d fd)", RTSP_MAP_CACHE);
     return NULL;
 }
 
-/* 共享工厂生命周期回调(gst 线程):首客户端 constructed=订阅+1;末客户端
- * 离开 media unprepared=订阅-1 归零停车。信号名以板上 lib 实测为准
- * (strings libgstrtspserver:media-constructed/unprepared,无 media-removed) */
-static void on_media_unprepared(GstRTSPMedia *m, gpointer ud)
+static void maps_clear(void)
 {
-    (void)m;
-    (void)ud;
-    stream_core_viewer_remove(DG_STREAM_SINK_RTSP);
+    for (int i = 0; i < RTSP_MAP_CACHE; i++) {
+        if (s_maps[i].addr) {
+            munmap(s_maps[i].addr, s_map_len);
+            s_maps[i].fd = 0;
+            s_maps[i].addr = NULL;
+        }
+    }
 }
 
-static void on_media_constructed(GstRTSPMediaFactory *f, GstRTSPMedia *m,
-                                 gpointer ud)
+/* ---- 帧环:每槽 1 帧 NV12,投递即 busy,编码器释放(通知回调)归环 ---- */
+
+static bool ring_alloc(size_t bytes)
 {
-    (void)f;
-    (void)ud;
-    g_signal_connect_data(m, "unprepared", G_CALLBACK(on_media_unprepared),
-                          NULL, NULL, 0);
-    stream_core_viewer_add(DG_STREAM_SINK_RTSP);
+    pthread_mutex_lock(&s_ring_mtx);
+    if (s_ring[0].mem) {
+        pthread_mutex_unlock(&s_ring_mtx);
+        return true;
+    }
+    for (int i = 0; i < RTSP_RING_SLOTS; i++) {
+        s_ring[i].mem = malloc(bytes);
+        if (!s_ring[i].mem) {
+            for (int j = 0; j < i; j++) {
+                free(s_ring[j].mem);
+                s_ring[j].mem = NULL;
+            }
+            pthread_mutex_unlock(&s_ring_mtx);
+            return false;
+        }
+        s_ring[i].busy = false;
+    }
+    pthread_mutex_unlock(&s_ring_mtx);
+    return true;
 }
+
+static void ring_free(void)
+{
+    pthread_mutex_lock(&s_ring_mtx);
+    for (int i = 0; i < RTSP_RING_SLOTS; i++) {
+        free(s_ring[i].mem);
+        s_ring[i].mem = NULL;
+        s_ring[i].busy = false;
+    }
+    pthread_mutex_unlock(&s_ring_mtx);
+}
+
+static ring_slot_t *ring_take(void)
+{
+    pthread_mutex_lock(&s_ring_mtx);
+    for (int i = 0; i < RTSP_RING_SLOTS; i++) {
+        if (!s_ring[i].busy) {
+            s_ring[i].busy = true;
+            pthread_mutex_unlock(&s_ring_mtx);
+            return &s_ring[i];
+        }
+    }
+    pthread_mutex_unlock(&s_ring_mtx);
+    return NULL;                     /* 全 busy:编码器堆积,丢弃本帧 */
+}
+
+/* ---- rtspserver dlsym 装载(宏展开,失败即 sink 降级) ---- */
 
 static bool load_rtspserver(void)
 {
@@ -94,64 +197,173 @@ static bool load_rtspserver(void)
                 dlerror());
         return false;
     }
-    static const struct {
-        const char *name;
-        void **slot;
-    } syms[] = {
-        { "gst_rtsp_server_new", (void *)&s_fn.server_new },
-        { "gst_rtsp_server_set_address", (void *)&s_fn.server_set_address },
-        { "gst_rtsp_server_set_service", (void *)&s_fn.server_set_service },
-        { "gst_rtsp_server_get_mount_points", (void *)&s_fn.server_get_mount_points },
-        { "gst_rtsp_server_attach", (void *)&s_fn.server_attach },
-        { "gst_rtsp_mount_points_add_factory", (void *)&s_fn.mounts_add_factory },
-        { "gst_rtsp_mount_points_remove_factory", (void *)&s_fn.mounts_remove_factory },
-        { "gst_rtsp_media_factory_new", (void *)&s_fn.factory_new },
-        { "gst_rtsp_media_factory_set_launch", (void *)&s_fn.factory_set_launch },
-        { "gst_rtsp_media_factory_set_shared", (void *)&s_fn.factory_set_shared },
-    };
-    for (size_t i = 0; i < sizeof(syms) / sizeof(syms[0]); i++) {
-        *syms[i].slot = dlsym(s_lib, syms[i].name);
-        if (!*syms[i].slot) {
-            DG_LOGW(TAG, "rtspserver 符号缺失:%s", syms[i].name);
-            return false;
-        }
-    }
+#define SYM(var, name)                                     \
+    do {                                                   \
+        *(void **)(&s_fn.var) = dlsym(s_lib, name);        \
+        if (!s_fn.var) {                                   \
+            DG_LOGW(TAG, "rtspserver 符号缺失:%s", name);  \
+            return false;                                  \
+        }                                                  \
+    } while (0)
+    SYM(server_new, "gst_rtsp_server_new");
+    SYM(server_set_address, "gst_rtsp_server_set_address");
+    SYM(server_set_service, "gst_rtsp_server_set_service");
+    SYM(server_get_mount_points, "gst_rtsp_server_get_mount_points");
+    SYM(server_attach, "gst_rtsp_server_attach");
+    SYM(mounts_add_factory, "gst_rtsp_mount_points_add_factory");
+    SYM(mounts_remove_factory, "gst_rtsp_mount_points_remove_factory");
+    SYM(factory_new, "gst_rtsp_media_factory_new");
+    SYM(factory_set_launch, "gst_rtsp_media_factory_set_launch");
+    SYM(factory_set_shared, "gst_rtsp_media_factory_set_shared");
+    SYM(media_get_element, "gst_rtsp_media_get_element");
+    SYM(auth_new, "gst_rtsp_auth_new");
+    SYM(auth_make_basic, "gst_rtsp_auth_make_basic");
+    SYM(auth_add_scope, "gst_rtsp_auth_add_scope");
+    SYM(scope_new, "gst_rtsp_scope_new");
+    SYM(token_new, "gst_rtsp_token_new");
+    SYM(server_set_auth, "gst_rtsp_server_set_auth");
+    SYM(client_close, "gst_rtsp_client_close");
+#undef SYM
     return true;
 }
 
-static int rtsp_start(void *ud)
-{
-    (void)ud;
-    if (!getenv("DG_RTSP_E2")) {
-        DG_LOGI(TAG, "E2 门未开(DG_RTSP_E2),sink 挂册待 P2");
-        return DG_ERR_UNSUPPORTED;       /* 默认关(拍板);配置键化即替换 */
-    }
-    if (!load_rtspserver())
-        return DG_ERR_UNSUPPORTED;
+/* ---- gst 线程回调 ---- */
 
-    gst_init(NULL, NULL);
+static void on_client_closed(GstRTSPClient *client, gpointer ud);
+
+/* 末客户端离开:先撤 appsrc(断流源)再回写订阅归零(旋转即停,S3) */
+static void on_media_unprepared(GstRTSPMedia *m, gpointer ud)
+{
+    (void)m;
+    (void)ud;
+    gpointer old = (gpointer)atomic_exchange(&s_appsrc, (uintptr_t)0);
+    if (old)
+        gst_object_unref(GST_OBJECT(old));
+    stream_core_viewer_remove(DG_STREAM_SINK_RTSP);
+}
+
+/* 首客户端:抓 appsrc(name=src)挂缓存,订阅 +1 唤醒 core 取帧 */
+static void on_media_constructed(GstRTSPMediaFactory *f, GstRTSPMedia *m,
+                                 gpointer ud)
+{
+    (void)f;
+    (void)ud;
+    GstElement *bin = GST_ELEMENT(s_fn.media_get_element(m));
+    GstElement *src = gst_bin_get_by_name(GST_BIN(bin), "src");
+    gst_object_unref(bin);
+    if (!src) {
+        DG_LOGW(TAG, "media 内未找到 appsrc(name=src)");
+        return;
+    }
+    atomic_store(&s_appsrc, (uintptr_t)src);
+    stream_core_viewer_add(DG_STREAM_SINK_RTSP);
+}
+
+/* 超编客户端强制 close(拍板上限 2);连接仍先入册,closed 时出册 */
+static void on_client_connected(GstRTSPServer *srv, GstRTSPClient *client,
+                                gpointer ud)
+{
+    (void)srv;
+    (void)ud;
+    pthread_mutex_lock(&s_cli_mtx);
+    if (s_nclients < (int)(sizeof(s_clients) / sizeof(s_clients[0])))
+        s_clients[s_nclients++] = client;
+    bool over = s_nclients > RTSP_CLIENT_CAP;
+    pthread_mutex_unlock(&s_cli_mtx);
+    if (over)
+        DG_LOGW(TAG, "客户端超上限 %d,断开新连接", RTSP_CLIENT_CAP);
+    g_signal_connect_data(client, "closed", G_CALLBACK(on_client_closed),
+                          NULL, NULL, 0);
+    if (over)
+        s_fn.client_close(client);
+}
+
+static void on_client_closed(GstRTSPClient *client, gpointer ud)
+{
+    (void)client;
+    (void)ud;
+    pthread_mutex_lock(&s_cli_mtx);
+    for (int i = 0; i < s_nclients; i++) {
+        if (s_clients[i] == (gpointer)client) {
+            s_clients[i] = s_clients[--s_nclients];
+            break;
+        }
+    }
+    pthread_mutex_unlock(&s_cli_mtx);
+}
+
+/* ---- sink 生命周期 ---- */
+
+/* 配置门:enabled + 口令非空(拍板 fail-closed);返回 NULL = 不起听 */
+static const dg_cfg_t *start_checks(void)
+{
+    const dg_cfg_t *cfg = cfg_get();
+    if (!cfg || !cfg->rtsp_enabled) {
+        DG_LOGI(TAG, "rtsp.enabled=0,sink 挂册待用");
+        return NULL;
+    }
+    if (!cfg->rtsp_password[0]) {
+        DG_LOGW(TAG, "已启用但口令未配,fail-closed 拒绝起听(拍板基线)");
+        return NULL;
+    }
+    return cfg;
+}
+
+static int build_server(const dg_cfg_t *cfg)
+{
+    char port[8];
+    snprintf(port, sizeof(port), "%d", cfg->rtsp_port);
     s_server = s_fn.server_new();
     s_fn.server_set_address(s_server, "0.0.0.0");
-    s_fn.server_set_service(s_server, RTSP_PORT);
+    s_fn.server_set_service(s_server, port);
     s_mounts = s_fn.server_get_mount_points(s_server);
+    return DG_OK;
+}
 
+/* 幅面由 DG_CAM_ROT 推(传感器 1280x720 竖装:90/270→720x1280);
+ * appsrc 帧环上限 6MB;码率走拍板键 */
+static int build_factory(const dg_cfg_t *cfg)
+{
+    int rot = camera_rotation();
+    int vw = (rot % 180) ? 720 : 1280;
+    int vh = (rot % 180) ? 1280 : 720;
+    char launch[512];
+    snprintf(launch, sizeof(launch),
+             "( appsrc name=src is-live=true format=time do-timestamp=true "
+             "max-bytes=6000000 "
+             "caps=\"video/x-raw,format=NV12,width=%d,height=%d,"
+             "framerate=20/1\" ! mpph264enc bps=%d ! h264parse ! "
+             "rtph264pay name=pay0 pt=96 )",
+             vw, vh, cfg->rtsp_bitrate_kbps * 1000);
     s_factory = s_fn.factory_new();
-    s_fn.factory_set_launch(
-        s_factory,
-        "( videotestsrc is-live=true ! "
-        "video/x-raw,width=720,height=1280,framerate=20/1 ! "
-        "mpph264enc ! h264parse ! rtph264pay name=pay0 pt=96 )");
+    s_fn.factory_set_launch(s_factory, launch);
     s_fn.factory_set_shared(s_factory, TRUE);
     g_signal_connect_data(s_factory, "media-constructed",
                           G_CALLBACK(on_media_constructed), NULL, NULL, 0);
-    s_fn.mounts_add_factory(s_mounts, RTSP_MOUNT_PATH, s_factory);
+    return DG_OK;
+}
 
-    /* rtspserver 要 GLib 主循环分发连接;应用没有 glib loop,自建独立循环
-     * 线程 + 专用 context(与 mongoose/netcore 线程域隔离) */
+/* basic 鉴权装配(fail-closed 已由 start_checks 保证口令非空)。
+ * token/scope 随 server 持引用,进程级一次性,不显式 unref(同官方 test-auth) */
+static int build_auth(const dg_cfg_t *cfg)
+{
+    s_auth = s_fn.auth_new();
+    gpointer basic = s_fn.auth_make_basic(RTSP_USER, cfg->rtsp_password);
+    gpointer token = s_fn.token_new("media-factory-access", G_TYPE_BOOLEAN,
+                                    TRUE, NULL);
+    gpointer scope = s_fn.scope_new(basic, token);
+    s_fn.auth_add_scope(s_auth, scope);
+    s_fn.server_set_auth(s_server, s_auth);
+    g_free(basic);
+    return DG_OK;
+}
+
+static int start_loop(void)
+{
     s_ctx = g_main_context_new();
     s_loop = g_main_loop_new(s_ctx, FALSE);
     if (!s_fn.server_attach(s_server, s_ctx)) {
-        DG_LOGE(TAG, "server attach 失败(:8554 被占/权限?)");
+        DG_LOGE(TAG, "server attach 失败(端口被占/权限?)");
         g_main_loop_unref(s_loop);
         g_main_context_unref(s_ctx);
         s_loop = NULL;
@@ -167,9 +379,41 @@ static int rtsp_start(void *ud)
         s_ctx = NULL;
         return DG_ERR_INTERNAL;
     }
+    return DG_OK;
+}
+
+static void *gst_thread_main(void *arg)
+{
+    (void)arg;
+    g_main_loop_run(s_loop);             /* server watch 在此分发 */
+    return NULL;
+}
+
+static int rtsp_start(void *ud)
+{
+    (void)ud;
+    const dg_cfg_t *cfg = start_checks();
+    if (!cfg || load_rtspserver() == false)
+        return DG_ERR_UNSUPPORTED;
+    gst_init(NULL, NULL);
+    int rc = build_server(cfg);
+    if (rc != DG_OK)
+        return rc;
+    rc = build_factory(cfg);
+    if (rc != DG_OK)
+        return rc;
+    rc = build_auth(cfg);
+    if (rc != DG_OK)
+        return rc;
+    s_fn.mounts_add_factory(s_mounts, RTSP_MOUNT_PATH, s_factory);
+    g_signal_connect_data(s_server, "client-connected",
+                          G_CALLBACK(on_client_connected), NULL, NULL, 0);
+    rc = start_loop();
+    if (rc != DG_OK)
+        return rc;
     s_up = true;
-    DG_LOGI(TAG, "E2 试验管就绪 rtsp://0.0.0.0:%s%s(videotestsrc 20fps)",
-            RTSP_PORT, RTSP_MOUNT_PATH);
+    DG_LOGI(TAG, "RTSP sink 就绪 rtsp://0.0.0.0:%d%s(20fps,basic@admin)",
+            cfg->rtsp_port, RTSP_MOUNT_PATH);
     return DG_OK;
 }
 
@@ -180,10 +424,21 @@ static void rtsp_stop(void *ud)
         return;
     s_up = false;
     s_fn.mounts_remove_factory(s_mounts, RTSP_MOUNT_PATH);
+    pthread_mutex_lock(&s_cli_mtx);
+    int n = s_nclients;
+    gpointer list[RTSP_CLIENT_CAP + 4];
+    memcpy(list, s_clients, sizeof(list));
+    s_nclients = 0;
+    pthread_mutex_unlock(&s_cli_mtx);
+    for (int i = 0; i < n; i++)
+        s_fn.client_close(list[i]);      /* 强制断开,触发 closed 出册 */
     if (s_loop)
         g_main_loop_quit(s_loop);        /* 跨线程 quit 合法 */
     pthread_join(s_gst_tid, NULL);
-    /* attach watch 随 server unref 一并摘除,不单独 g_source_remove */
+    gpointer old = (gpointer)atomic_exchange(&s_appsrc, (uintptr_t)0);
+    if (old)
+        gst_object_unref(GST_OBJECT(old));
+    /* attach watch 随 server unref 一并摘除;auth/factory 引用同收 */
     if (s_factory)
         g_object_unref(s_factory);
     if (s_mounts)
@@ -194,25 +449,72 @@ static void rtsp_stop(void *ud)
         g_main_loop_unref(s_loop);
     if (s_ctx)
         g_main_context_unref(s_ctx);
-    s_factory = s_mounts = s_server = NULL;
+    s_factory = s_mounts = s_server = s_auth = NULL;
     s_loop = NULL;
     s_ctx = NULL;
+    maps_clear();
+    ring_free();
     DG_LOGI(TAG, "RTSP sink 已停");
 }
 
-/* E2 阶段:帧源是 videotestsrc(工厂 launch 自产),相机帧派发不经过本 sink */
+/* ---- 帧派发(worker 线程)与订阅跨零 ---- */
+
 static void rtsp_on_frame(const camera_frame_t *f, void *ud)
 {
     (void)f;
     (void)ud;
+    gpointer src = (gpointer)atomic_load(&s_appsrc);
+    if (!src)
+        return;                          /* 无客户端=media 未构造,零成本 */
+    const camera_dmabuf_t *d = camera_latest_dmabuf();
+    if (!d || d->seq == 0 || d->seq == s_last_seq)
+        return;                          /* 未就绪/重复帧 */
+    s_last_seq = d->seq;
+
+    size_t nv12 = (size_t)d->stride * (d->h + d->h / 2);
+    if (s_frame_bytes && nv12 != s_frame_bytes) {
+        DG_LOGW(TAG, "幅面变更(%zu→%zu),重建帧环", s_frame_bytes, nv12);
+        maps_clear();
+        ring_free();
+        s_frame_bytes = 0;
+    }
+    if (!s_frame_bytes) {
+        s_frame_bytes = nv12;
+        s_map_len = (nv12 + 4095) & ~(size_t)4095;   /* 不得超分配值(E1 实测) */
+        if (!ring_alloc(s_frame_bytes))
+            return;
+    }
+    void *p = map_of(d->fd, s_map_len);
+    if (!p)
+        return;
+    ring_slot_t *slot = ring_take();
+    if (!slot)
+        return;                          /* 编码器堆积,丢帧保实时 */
+    memcpy(slot->mem, p, nv12);          /* S2 硬规则:私有副本,E1 实测 0.9ms */
+    GstBuffer *buf = gst_buffer_new_wrapped_full(
+        0, slot->mem, (gssize)s_frame_bytes, 0, (gssize)nv12,
+        slot, ring_release);
+    gst_app_src_push_buffer(GST_APP_SRC_CAST(src), buf);
+}
+
+static void ring_release(gpointer ud)
+{
+    ((ring_slot_t *)ud)->busy = false;
+}
+
+static void rtsp_on_viewers(int total, void *ud)
+{
+    (void)ud;
+    camera_dmabuf_request(total > 0);    /* S3 计数:订阅归零旋转即停 */
 }
 
 dg_stream_sink_t rtsp_sink = {
     .name = "rtsp",
     .fps = 20,               /* 拍板:20fps@720p */
-    .max_viewers = 2,        /* 拍板:客户端上限 2(per-client 限制 P2 全量补) */
+    .max_viewers = 2,        /* 拍板:客户端上限 2(core 记账层面) */
     .start = rtsp_start,
     .stop = rtsp_stop,
     .on_frame = rtsp_on_frame,
+    .on_viewers = rtsp_on_viewers,
     .ud = NULL,
 };

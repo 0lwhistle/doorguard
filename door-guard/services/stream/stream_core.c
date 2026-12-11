@@ -261,10 +261,14 @@ int stream_core_viewer_add(int idx)
     }
     s_viewers[idx]++;
     int n = s_viewers[idx];
+    const dg_stream_sink_t *sk = s_sinks[idx];
     pthread_cond_broadcast(&s_cv);           /* 唤醒停车中的 worker 开始取帧 */
     pthread_mutex_unlock(&s_mtx);
-    if (n == 1)
-        DG_LOGI(TAG, "%s 客户端订阅监控画面", s_sinks[idx]->name);
+    if (n == 1) {
+        DG_LOGI(TAG, "%s 客户端订阅监控画面", sk->name);
+        if (sk->on_viewers)                  /* 锁外回调(S3:兴趣配对声明) */
+            sk->on_viewers(1, sk->ud);
+    }
     return DG_OK;
 }
 
@@ -273,8 +277,13 @@ void stream_core_viewer_remove(int idx)
     pthread_mutex_lock(&s_mtx);
     if (idx >= 0 && idx < s_sink_n && s_viewers[idx] > 0)
         s_viewers[idx]--;
+    bool now_zero = (idx >= 0 && idx < s_sink_n && s_viewers[idx] == 0);
+    const dg_stream_sink_t *sk =
+        (idx >= 0 && idx < s_sink_n) ? s_sinks[idx] : NULL;
     pthread_cond_broadcast(&s_cv);           /* 令 worker 尽快停车释放取帧 */
     pthread_mutex_unlock(&s_mtx);
+    if (now_zero && sk && sk->on_viewers)
+        sk->on_viewers(0, sk->ud);
 }
 
 bool stream_core_active(void)

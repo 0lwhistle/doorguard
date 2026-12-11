@@ -271,6 +271,10 @@ static void defaults_apply(dg_cfg_t *c)
     c->video_enabled = 1;    /* 2026-10-14 用户拍板默认开(token 门禁+局域网) */
     c->video_max_side = 640;
     c->video_quality = 70;
+    c->rtsp_enabled = 0;     /* 2026-12-11 安全基线拍板:默认关 */
+    c->rtsp_port = 8554;
+    c->rtsp_password[0] = '\0';          /* 空 = fail-closed 拒绝起听 */
+    c->rtsp_bitrate_kbps = 4096;
     snprintf(c->ntp_server, sizeof(c->ntp_server), "ntp.aliyun.com");
     c->ota_url[0] = '\0';
     c->ota_auto_update = 0;              /* 自动升级默认关:升级是重大动作,部署侧显式开 */
@@ -498,6 +502,25 @@ static void json_apply_extra(dg_cfg_t *c, const cJSON *root)
         c->video_quality = 10;
     if (c->video_quality > 95)
         c->video_quality = 95;
+    if ((item = json_path_get(root, "rtsp.enabled")) != NULL)
+        c->rtsp_enabled = json_bool(item, c->rtsp_enabled);
+    if ((item = json_path_get(root, "rtsp.port")) && cJSON_IsNumber(item))
+        c->rtsp_port = item->valueint;
+    if (c->rtsp_port < 1024)             /* 非特权区起步,避误配 80 撞 web */
+        c->rtsp_port = 8554;
+    if (c->rtsp_port > 65535)
+        c->rtsp_port = 8554;
+    if ((item = json_path_get(root, "rtsp.password")) &&
+        cJSON_IsString(item) && item->valuestring)
+        copy_cstr(c->rtsp_password, sizeof(c->rtsp_password),
+                  item->valuestring);
+    if ((item = json_path_get(root, "rtsp.bitrate_kbps")) &&
+        cJSON_IsNumber(item))
+        c->rtsp_bitrate_kbps = item->valueint;
+    if (c->rtsp_bitrate_kbps < 256)
+        c->rtsp_bitrate_kbps = 256;
+    if (c->rtsp_bitrate_kbps > 16384)
+        c->rtsp_bitrate_kbps = 16384;
 }
 
 /* 快照重建:默认两层 → cur 层;写入另一份缓冲后切换(读端持旧快照不受影响) */
@@ -509,6 +532,9 @@ static void snapshot_rebuild(void)
     json_apply_extra(dst, s_def_root);
     json_apply_table2(dst, s_cur_root);
     json_apply_extra(dst, s_cur_root);
+    /* 端口冲突错位(N1):rtsp_port 撞 web_port 则让位——web 是主通道 */
+    if (dst->rtsp_port == dst->web_port)
+        dst->rtsp_port = (dst->web_port == 8554) ? 8555 : 8554;
     s_idx ^= 1;
 }
 

@@ -165,6 +165,11 @@ void camera_dmabuf_mark_shown(int slot)
     (void)slot;
 }
 
+void camera_dmabuf_request(bool on)
+{
+    (void)on;                                /* sim 无直通池,无旋转可停 */
+}
+
 void camera_rgb_preview_set(bool on)
 {
     (void)on;

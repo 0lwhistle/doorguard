@@ -75,6 +75,19 @@ typedef struct {
     int  video_max_side;       /**< 推流帧较长边上限像素,160~1280,默认 640
                                     (等比缩放;板上竖屏 720×1280 → 360×640) */
     int  video_quality;        /**< JPEG 编码质量 10~95,默认 70(质量/带宽权衡) */
+    /* RTSP 推流(json-only;services/stream/rtsp_sink,2026-12-11 翻案重启) */
+    int  rtsp_enabled;         /**< 0/1:RTSP 网络推流总开关,默认 0(安全基线
+                                    拍板:默认关+鉴权强制;开启但口令未配=
+                                    拒绝起听 fail-closed)。另有 dlopen 缺库
+                                    降级:rootfs 无 libgstrtspserver 时本键
+                                    置 1 也仅记 WARN 不起听 */
+    int  rtsp_port;            /**< RTSP 监听端口,1024~65535,默认 8554;
+                                    与 web_port 冲突时自动错位(见 snapshot
+                                    重建后的冲突修正) */
+    char rtsp_password[64];    /**< RTSP basic 鉴权口令,用户名恒 "admin";
+                                    空 = fail-closed(拒绝起听) */
+    int  rtsp_bitrate_kbps;    /**< H264 目标码率 kbps,256~16384,默认 4096
+                                    (720p 实时监控经验值;太高徒增 WiFi 压力) */
     char ntp_server[64];       /**< 默认 ntp.aliyun.com(国内部署实测可用) */
     char ota_url[128];         /**< OTA 升级包源地址,可空;公告无 url 时作下载回落 */
     int  ota_auto_update;      /**< 0/1:MQTT 检到新版本是否自动下载升级(关于设备页可切),默认 0 */

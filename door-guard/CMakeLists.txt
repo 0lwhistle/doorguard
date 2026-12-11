@@ -167,7 +167,8 @@ if(EXISTS "${CMAKE_SYSROOT}/usr/include/gstreamer-1.0/gst/rtsp-server/rtsp-serve
     target_include_directories(dg_stream PRIVATE ${CMAKE_SYSROOT}/usr/include/gstreamer-1.0
                                                  ${CMAKE_SYSROOT}/usr/include/glib-2.0
                                                  ${CMAKE_SYSROOT}/usr/lib/glib-2.0/include)
-    target_link_libraries(dg_stream PUBLIC gstreamer-1.0 gobject-2.0 glib-2.0)
+    target_link_libraries(dg_stream PUBLIC gstreamer-1.0 gobject-2.0 glib-2.0
+                                           gstapp-1.0)
 else()
     target_sources(dg_stream PRIVATE services/stream/rtsp_sink_stub.c)
 endif()

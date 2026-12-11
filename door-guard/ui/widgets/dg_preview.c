@@ -55,6 +55,7 @@ static void degrade_to_soft(st_t *st)
 {
     st->plane = false;
     st->plane_fail = 0;
+    camera_dmabuf_request(false);           /* 直通兴趣随降级收回(S3 计数) */
     camera_rgb_preview_set(true);           /* 恢复 XRGB 转换供 fallback_blit */
     lv_obj_t *holder = lv_obj_get_parent(st->veil);
     lv_obj_t *img = lv_image_create(holder);
@@ -180,6 +181,8 @@ lv_obj_t *dg_preview_create(lv_obj_t *parent, const char *log_tag)
         lv_obj_set_size(p, DG_SCREEN_W, DG_SCREEN_H);
         lv_obj_clear_flag(p, LV_OBJ_FLAG_CLICKABLE);
         camera_rgb_preview_set(false);       /* XRGB 转换不再需要,省一次 RGA */
+        camera_dmabuf_request(true);         /* 直通兴趣声明(S3 计数,配对于
+                                                degrade_to_soft/destroy) */
         DG_LOGI(st->tag, "preview=video-plane 直通");
     } else {
         p = lv_image_create(parent);
@@ -243,6 +246,7 @@ void dg_preview_destroy(lv_obj_t *p)
     if (st->plane) {
         display_video_plane_hide();
         camera_dmabuf_mark_shown(-1);
+        camera_dmabuf_request(false);        /* 直通兴趣收回(S3 计数配对) */
     }
     free(st->buf);
     free(st);

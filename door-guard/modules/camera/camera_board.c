@@ -70,7 +70,9 @@ static struct {
 } s_vid;
 static int s_vid_w, s_vid_h, s_vid_stride;   /* 旋转后幅面(90° → 720x1280) */
 static camera_dmabuf_t s_dbuf;               /* 最新已旋转帧(seq=0 无帧) */
-static bool s_dbuf_requested;                /* 有直通消费方拉取过才做旋转 */
+static atomic_int s_dbuf_req;                /* 直通旋转兴趣计数(2026-12-12
+                                                S3 拍板:锁存改计数;plane 预览
+                                                与 RTSP sink 配对声明,归零停旋转) */
 static int s_vid_write = -1;                 /* 上次写入槽 */
 static int s_vid_shown = -1;                 /* 正被 plane 扫描的槽 */
 static bool s_rgb_preview = true;            /* XRGB 预览转换开关(plane 模式关) */
@@ -513,8 +515,8 @@ void camera_poll(void)
         s_out_idx = (s_out_idx + 1) % 3;
         s_frame.seq = s_seq;
     }
-    /* 只有直通消费方(plane 模式 dg_preview)拉取过才旋转,回退路径零开销 */
-    if (s_dbuf_requested && s_vid.heap_fd >= 0)
+    /* 只有直通消费方声明了兴趣(计数>0)才旋转,否则零开销 */
+    if (atomic_load(&s_dbuf_req) > 0 && s_vid.heap_fd >= 0)
         rotate_to_vid(idx, s_seq);
 
     /* NV12 出口:视觉占用期间不归还,等 release 回调再 QBUF */
@@ -585,8 +587,15 @@ const camera_frame_t *camera_latest(void)
 
 const camera_dmabuf_t *camera_latest_dmabuf(void)
 {
-    s_dbuf_requested = true;
-    return s_dbuf.seq ? &s_dbuf : NULL;
+    return s_dbuf.seq ? &s_dbuf : NULL;     /* 纯读取(12-12 S3:隐式锁存已废) */
+}
+
+void camera_dmabuf_request(bool on)
+{
+    if (on)
+        atomic_fetch_add(&s_dbuf_req, 1);
+    else if (atomic_load(&s_dbuf_req) > 0)
+        atomic_fetch_sub(&s_dbuf_req, 1);    /* 配对纪律由消费方保证 */
 }
 
 void camera_dmabuf_mark_shown(int slot)
