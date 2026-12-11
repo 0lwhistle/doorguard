@@ -206,6 +206,7 @@ add_library(dg_ui STATIC
     ui/pages/page_logs.c
     ui/pages/page_web_set.c
     ui/pages/page_net_set.c
+    ui/pages/page_wifi.c
     ui/pages/page_face_set.c
     ui/pages/page_finger_set.c
     ui/pages/page_display_set.c
@@ -222,6 +223,7 @@ add_library(dg_ui STATIC
     ui/presenters/presenter_logs.c
     ui/presenters/presenter_web_set.c
     ui/presenters/presenter_net_set.c
+    ui/presenters/presenter_wifi.c
     ui/presenters/presenter_face_set.c
     ui/presenters/presenter_finger_set.c
     ui/presenters/presenter_display_set.c

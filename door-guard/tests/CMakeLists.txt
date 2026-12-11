@@ -141,6 +141,19 @@ target_link_libraries(test_net_info PRIVATE dg_log dg_config dg_timeutil)
 add_test(NAME test_net_info COMMAND test_net_info)
 set_tests_properties(test_net_info PROPERTIES TIMEOUT 30)
 
+# wifi:扫描结果解析纯逻辑(直连 wifi_service.c 取 static;fork/exec 的
+# wpa_cli 路径不进宿主单测——那是推板后的板上验收项)
+add_executable(test_wifi test_wifi.c
+    ${CMAKE_SOURCE_DIR}/services/wifi/wifi_service.c)
+target_include_directories(test_wifi PRIVATE
+    ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/proto ${CMAKE_SOURCE_DIR}/services
+    ${CMAKE_SOURCE_DIR}/modules ${CMAKE_SOURCE_DIR}/third_party/cjson
+    ${CMAKE_SOURCE_DIR}/components/logger ${CMAKE_SOURCE_DIR}/components/event_bus
+    ${CMAKE_SOURCE_DIR}/components/timeutil)
+target_link_libraries(test_wifi PRIVATE dg_log cjson dg_event_bus dg_timeutil pthread)
+add_test(NAME test_wifi COMMAND test_wifi)
+set_tests_properties(test_wifi PROPERTIES TIMEOUT 30)
+
 # OTA 按需写线程流水线(环形缓冲/校验闭环/断点续传/进度事件;DG_OTA_DIR=临时目录)
 add_executable(test_ota test_ota.c)
 target_include_directories(test_ota PRIVATE

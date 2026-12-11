@@ -14,6 +14,7 @@
 #include "events.h"
 #include "bridge/bridge.h"
 #include "i18n.h"
+#include "navigator/navigator.h"
 #include "theme.h"
 #include "valid.h"
 #include "widgets/dg_btn.h"
@@ -175,6 +176,12 @@ static void on_if(lv_event_t *e)
     (void)e;
     const char *const opts[] = { _("有线网口"), _("WiFi"), _("自动") };
     dg_popup_choice(_("网卡选择"), opts, 3, draft_set_if, NULL, NULL);
+}
+
+static void on_wifi_entry(lv_event_t *e)
+{
+    (void)e;
+    navigator_push("wifi_set");         /* 扫描/连接/已存管理独立页 */
 }
 
 /* ---- 行点击:编辑弹窗 ---- */
@@ -377,6 +384,11 @@ void page_net_set_create(lv_obj_t *parent)
     r = row_create(parent, _("网关"), &s_val_gw);
     lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 4 * 108);
     lv_obj_add_event_cb(r, on_gw, LV_EVENT_CLICKED, NULL);
+
+    /* WiFi 设置入口(net_if=wifi 时在「网卡选择」行点按也可达;此行常驻) */
+    r = row_create(parent, _("WiFi 设置"), NULL);
+    lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 5 * 108);
+    lv_obj_add_event_cb(r, on_wifi_entry, LV_EVENT_CLICKED, NULL);
 
     /* 右上「应用配置」 */
     s_btn_apply = dg_btn_create(parent, LV_SYMBOL_OK, _("应用配置"));

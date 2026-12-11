@@ -29,6 +29,19 @@ extern "C" {
 /** WiFi 已存条目上限(超限后 join 新 SSID 拒绝,提示先删) */
 #define WIFI_STORE_MAX 8
 
+/** 当前关联状态(UI 展示用平铺结构;JSON 版走 status_json) */
+typedef struct {
+    char state[24];                       /**< wpa_state(COMPLETED/SCANNING/...) */
+    char ssid[33];                        /**< 当前关联 SSID(空 = 未关联) */
+} wifi_status_t;
+
+/** 扫描结果条目(信号 dBm,值越大越强) */
+typedef struct {
+    char ssid[33];
+    char signal[8];
+    bool locked;                          /**< 加密网络(PSK/EAP/WEP) */
+} wifi_scan_item_t;
+
 /** 启动(读存储→推送 supplicant;注册 EV 总线发布)。幂等 */
 int wifi_service_start(void);
 
@@ -41,6 +54,14 @@ int wifi_service_scan(void);
  *  同名去重;无结果 → 空数组 "[]")。结果缓存在服务内,事件后调 */
 int wifi_service_scan_json(char *out, size_t cap);
 
+/** 扫描结果平铺读取(UI 层免 cJSON):idx 越界 → DG_ERR_NOT_FOUND */
+int wifi_service_scan_count(void);
+int wifi_service_scan_item(int idx, wifi_scan_item_t *out);
+
+/** 已存网络平铺读取(只有 ssid;psk 永不出服务) */
+int wifi_service_store_count(void);
+int wifi_service_store_item(int idx, char *ssid, size_t cap);
+
 /** 已存网络(JSON 数组文本:[{"ssid"}];**不含 psk**——凭据不出服务) */
 int wifi_service_store_json(char *out, size_t cap);
 
@@ -51,8 +72,11 @@ int wifi_service_join(const char *ssid, const char *psk);
 /** 删除已存网络(存储移除 → 重推 supplicant) */
 int wifi_service_remove(const char *ssid);
 
-/** 当前关联状态(JSON:{"state","ssid","signal"(可空)}) */
+/** 当前关联状态(JSON:{"state","ssid"(可空)};UI 用平铺版 status_get) */
 int wifi_service_status_json(char *out, size_t cap);
+
+/** 当前关联状态(平铺版,wpa_cli status 直读) */
+int wifi_service_status_get(wifi_status_t *out);
 
 #ifdef __cplusplus
 }

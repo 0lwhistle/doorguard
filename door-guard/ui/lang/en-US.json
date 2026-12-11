@@ -260,5 +260,19 @@
   "网卡选择": "Interface",
   "有线网口": "Wired (Ethernet)",
   "WiFi": "WiFi",
-  "自动": "Auto"
+  "自动": "Auto",
+  "WiFi 设置": "WiFi Settings",
+  "扫描结果": "Scan Results",
+  "已存网络(点按删除)": "Saved Networks (tap to delete)",
+  "扫描中...": "Scanning...",
+  "手动添加": "Add Manually",
+  "SSID": "SSID",
+  "当前连接": "Connected",
+  "未连接": "Not connected",
+  "开放网络": "Open",
+  "无扫描结果,点「扫描」重试": "No networks found; tap Scan to retry",
+  "无已存网络": "No saved networks",
+  "已删除": "Removed",
+  "已发起连接": "Connection started",
+  "扫描失败,请重试": "Scan failed; please retry"
 }

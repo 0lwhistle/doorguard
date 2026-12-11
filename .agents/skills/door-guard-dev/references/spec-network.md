@@ -26,6 +26,10 @@
   | GET | `/api/device` | token | 版本(固件 git describe)/运行时长(读 `/proc/uptime`)/用户数/日志数/IP/接口名/mDNS 名与地址/账号/默认口令标记/NTP 状态/库占用与分区余量/指纹两侧数量不一致标记 `fp_mismatch`(2026-11-21:fp_provider 置位,数量恢复一致自动清 false) |
   | GET | `/api/network` | token | 网络配置快照:`{ifname,ip,netmask,gateway,have_ip,online,mode,net_if,configured?}`——实际地址来自 net_info,**未拿到统一 `0.0.0.0`**;mode=dhcp/static(持久化配置),net_if=auto/eth/wifi(配置目标网卡族,2026-12-12),静态时附 `configured`(期望值) |
   | POST | `/api/network` | token | 应用网络配置:`{mode:"dhcp",net_if?}` 或 `{mode:"static",net_if?,ip,netmask,gateway(可空)}`——`net_if`="auto"(缺省)/"eth"/"wifi",非法值回 400。校验(点分/连续掩码)→ 持久化 cfg → 回 **202** → 后台线程应用(net_cfg_apply,system 与 dhcpcd 协调);完成后经 WebSocket `net` 事件推新地址。改 IP 会切走本连接,前端必须提示用新地址重访 |
+  | GET | `/api/wifi` | token | WiFi 管理快照:`{status:{state,ssid},networks:[{ssid}](psk 永不回传),scan:[{ssid,signal,locked}]}` |
+  | POST | `/api/wifi/scan` | token | 触发异步扫描(202;忙时也 202 附 note)——完成经 WS `wifi_scan` 轻通知,结果回 GET 拉 |
+  | POST | `/api/wifi/join` | token | `{ssid(1~32B),psk(8~63 或空=开放)}` → 202;已存满 8 条回 400 |
+  | DELETE | `/api/wifi/networks?ssid=` | token | 从存储移除并重推 supplicant(404=不在列表) |
   | GET | `/api/logs` | token | `from,to,user_id,page,page_size(≤100)` 分页 JSON,字段与 access_logs 一致 |
   | POST | `/api/ntp` | token | 异步触发(202),结果经 WebSocket 回 |
   | POST | `/api/account` | token + 旧口令 | 改账号/口令,成功后**吊销全部会话** |

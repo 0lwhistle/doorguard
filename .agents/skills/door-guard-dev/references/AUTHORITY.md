@@ -33,8 +33,8 @@
 
 | claim | 命令 | 期望 | 上次验证 |
 |---|---|---|---|
-| ctest 静态注册 55 | awk '/dg_add_test\(/ {n1++} /dg_add_demo\(/ {n2++} /add_test\(NAME/ && !/\$\{name\}/ {n3++} END {print n1+n2+n3+0}' door-guard/tests/CMakeLists.txt | 55 | 2026-11-14（静态计数 36+16+3,宏体模板行已排除;运行时口径=ctest -N,构建缓存可能过期如 Windows 侧现 52） |
-| UI 页面 16 | awk '/navigator_register\(&ops\)/{n++} END{print n+0}' door-guard/ui/presenters/*.c | 16 | 2026-11-14 |
+| ctest 静态注册 56 | awk '/dg_add_test\(/ {n1++} /dg_add_demo\(/ {n2++} /add_test\(NAME/ && !/\$\{name\}/ {n3++} END {print n1+n2+n3+0}' door-guard/tests/CMakeLists.txt | 56 | 2026-12-12（55+test_wifi;运行时口径=ctest -N） |
+| UI 页面 17 | awk '/navigator_register\(&ops\)/{n++} END{print n+0}' door-guard/ui/presenters/*.c | 17 | 2026-12-12（+wifi_set） |
 | DG_FEATURE_MAX=2048 | grep "define DG_FEATURE_MAX" door-guard/proto/types.h | 2048 | 2026-11-14 |
 | face.face_dup_threshold 默认 0.50 | grep "dup_threshold" door-guard/services/config/cfg.c | 0.50 | 2026-11-14 |
 | web_stream 10fps | grep "define STREAM_FPS" door-guard/services/web/web_stream.c \| tr -s " " | STREAM_FPS 10 | 2026-11-14 |

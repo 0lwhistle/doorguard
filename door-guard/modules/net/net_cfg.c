@@ -192,7 +192,11 @@ static int pick_ifname(char *out, size_t cap)
     for (size_t i = 0; i < n; i++) {
         if (!net_cfg_if_matches(names[i], family))
             continue;
-        snprintf(fnames[fn], sizeof(fnames[fn]), "%s", names[i]);
+        /* memcpy 而非 snprintf:源已定长 16,gcc -O2 下 format-truncation
+         * 启发式仍误报 255 字节;显式有界拷贝让告警无从谈起 */
+        size_t sl = strnlen(names[i], sizeof(fnames[fn]) - 1);
+        memcpy(fnames[fn], names[i], sl);
+        fnames[fn][sl] = '\0';
         fflags[fn] = flags[i];
         fn++;
     }
@@ -246,7 +250,7 @@ static int apply_locked(const net_cfg_req_t *r, net_info_addr_t *out_result)
                     continue;
                 if (p->ifa_flags & IFF_LOOPBACK)
                     continue;
-                char tip[64];
+                char tip[16];                        /* IPv4 点分最长 15+NUL */
                 if (inet_ntop(AF_INET,
                               &((struct sockaddr_in *)p->ifa_addr)->sin_addr,
                               tip, sizeof(tip)) == NULL)

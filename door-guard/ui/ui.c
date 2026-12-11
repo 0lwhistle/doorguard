@@ -37,6 +37,7 @@ extern void presenter_access_set_register(void);
 extern void presenter_logs_register(void);
 extern void presenter_web_set_register(void);
 extern void presenter_net_set_register(void);
+extern void presenter_wifi_register(void);
 extern void presenter_face_set_register(void);
 extern void presenter_finger_set_register(void);
 extern void presenter_about_register(void);
@@ -133,6 +134,7 @@ int ui_init(const dg_ui_args_t *args)
     presenter_logs_register();
     presenter_web_set_register();
     presenter_net_set_register();
+    presenter_wifi_register();
     presenter_face_set_register();
     presenter_finger_set_register();
     presenter_about_register();

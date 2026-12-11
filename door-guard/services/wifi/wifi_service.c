@@ -26,6 +26,7 @@
 #include <cJSON.h>
 
 #include "dg_log.h"
+#include "event_bus.h"
 #include "events.h"
 
 static const char *TAG = "[WIFI]";
@@ -43,8 +44,9 @@ static pthread_t s_scan_tid;
 static bool s_scan_tid_valid;
 static volatile bool s_scanning;
 
-/* 最近扫描结果(JSON 数组文本;getter 直接给,事件只通知完成) */
-static char s_scan_json[SCAN_OUT_MAX];
+/* 最近扫描结果(条目数组=单源;scan_json 由它现场拼,事件只通知完成) */
+static wifi_scan_item_t s_scan_items[16];
+static int s_scan_n;
 
 /* ---- wpa_cli 执行(参数数组直 exec,免 shell) ---- */
 
@@ -216,12 +218,12 @@ static void push_store(void)
 /* ---- 扫描(worker 线程) ---- */
 
 /* scan_results 行解析:bssid\tfreq\tsignal\tflags\tssid(rest,可含制表符)
- * 同名去重保最强;输出 [{"ssid","signal","locked"}](signal=dBm 数字串) */
-static void parse_scan_results(char *raw, char *out, size_t cap)
+ * 同名去重保最强;填充条目数组(单源,scan_json 从数组拼) */
+static void parse_scan_results(char *raw)
 {
-    cJSON *arr = cJSON_CreateArray();
+    s_scan_n = 0;
     char *line = strtok(raw, "\n");      /* 首行=表头 */
-    while ((line = strtok(NULL, "\n"))) {
+    while ((line = strtok(NULL, "\n")) && s_scan_n < 16) {
         char *f1 = strchr(line, '\t');
         if (!f1)
             continue;
@@ -237,43 +239,32 @@ static void parse_scan_results(char *raw, char *out, size_t cap)
             continue;                    /* 隐藏网络:列表场景不展示(v1) */
         *f2 = '\0';
         *f3 = '\0';
+        *f4 = '\0';
         const char *signal = f2 + 1;
         const char *flags = f3 + 1;
-        *f4 = '\0';
+        bool locked = strstr(flags, "PSK") || strstr(flags, "EAP") ||
+                      strstr(flags, "WEP");
 
-        cJSON *dup = NULL;
-        cJSON *it;
-        cJSON_ArrayForEach(it, arr)
-        {
-            cJSON *s = cJSON_GetObjectItemCaseSensitive(it, "ssid");
-            if (cJSON_IsString(s) && strcmp(s->valuestring, ssid) == 0)
+        wifi_scan_item_t *dup = NULL;
+        for (int i = 0; i < s_scan_n; i++) {
+            if (strcmp(s_scan_items[i].ssid, ssid) == 0)
             {
-                dup = it;
+                dup = &s_scan_items[i];
                 break;
             }
         }
-        bool locked = strstr(flags, "PSK") || strstr(flags, "EAP") ||
-                      strstr(flags, "WEP");
         if (dup) {
-            cJSON *old = cJSON_GetObjectItemCaseSensitive(dup, "signal");
-            if (cJSON_IsString(old) && atoi(signal) > atoi(old->valuestring)) {
-                cJSON_ReplaceItemInObject(dup, "signal",
-                                          cJSON_CreateString(signal));
-                cJSON_ReplaceItemInObject(dup, "locked",
-                                          cJSON_CreateBool(locked));
+            if (atoi(signal) > atoi(dup->signal)) {
+                snprintf(dup->signal, sizeof(dup->signal), "%s", signal);
+                dup->locked = locked;
             }
             continue;
         }
-        cJSON *o = cJSON_CreateObject();
-        cJSON_AddStringToObject(o, "ssid", ssid);
-        cJSON_AddStringToObject(o, "signal", signal);
-        cJSON_AddBoolToObject(o, "locked", locked);
-        cJSON_AddItemToArray(arr, o);
+        wifi_scan_item_t *o = &s_scan_items[s_scan_n++];
+        snprintf(o->ssid, sizeof(o->ssid), "%s", ssid);
+        snprintf(o->signal, sizeof(o->signal), "%s", signal);
+        o->locked = locked;
     }
-    char *s = cJSON_PrintUnformatted(arr);
-    snprintf(out, cap, "%s", s ? s : "[]");
-    cJSON_free(s);
-    cJSON_Delete(arr);
 }
 
 static void *scan_worker(void *arg)
@@ -287,11 +278,12 @@ static void *scan_worker(void *arg)
 
     pthread_mutex_lock(&s_mu);
     if (ok)
-        parse_scan_results(raw, s_scan_json, sizeof(s_scan_json));
+        parse_scan_results(raw);
+    int n = s_scan_n;
     s_scanning = false;
     pthread_mutex_unlock(&s_mu);
 
-    ev_wifi_scan_done_t ev = { .ok = ok, .count = 0 };
+    ev_wifi_scan_done_t ev = { .ok = ok, .count = n };
     EVENT_BUS_PUBLISH(EV_WIFI_SCAN_DONE, &ev);
     return NULL;
 }
@@ -306,7 +298,7 @@ int wifi_service_start(void)
         return DG_OK;
     }
     s_running = true;
-    s_scan_json[0] = '\0';
+    s_scan_n = 0;
     pthread_mutex_unlock(&s_mu);
 
     push_store();
@@ -355,9 +347,72 @@ int wifi_service_scan_json(char *out, size_t cap)
     if (!out || cap == 0)
         return DG_ERR_PARAM;
     pthread_mutex_lock(&s_mu);
-    snprintf(out, cap, "%s", s_scan_json[0] ? s_scan_json : "[]");
+    cJSON *arr = cJSON_CreateArray();
+    for (int i = 0; i < s_scan_n; i++) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "ssid", s_scan_items[i].ssid);
+        cJSON_AddStringToObject(o, "signal", s_scan_items[i].signal);
+        cJSON_AddBoolToObject(o, "locked", s_scan_items[i].locked);
+        cJSON_AddItemToArray(arr, o);
+    }
+    char *s = cJSON_PrintUnformatted(arr);
+    snprintf(out, cap, "%s", s ? s : "[]");
+    cJSON_free(s);
+    cJSON_Delete(arr);
     pthread_mutex_unlock(&s_mu);
     return DG_OK;
+}
+
+int wifi_service_scan_count(void)
+{
+    pthread_mutex_lock(&s_mu);
+    int n = s_scan_n;
+    pthread_mutex_unlock(&s_mu);
+    return n;
+}
+
+int wifi_service_scan_item(int idx, wifi_scan_item_t *out)
+{
+    if (!out)
+        return DG_ERR_PARAM;
+    pthread_mutex_lock(&s_mu);
+    if (idx < 0 || idx >= s_scan_n) {
+        pthread_mutex_unlock(&s_mu);
+        return DG_ERR_NOT_FOUND;
+    }
+    *out = s_scan_items[idx];
+    pthread_mutex_unlock(&s_mu);
+    return DG_OK;
+}
+
+int wifi_service_store_count(void)
+{
+    pthread_mutex_lock(&s_mu);
+    cJSON *arr = store_load();
+    int n = cJSON_GetArraySize(arr);
+    cJSON_Delete(arr);
+    pthread_mutex_unlock(&s_mu);
+    return n;
+}
+
+int wifi_service_store_item(int idx, char *ssid, size_t cap)
+{
+    if (!ssid || cap == 0)
+        return DG_ERR_PARAM;
+    pthread_mutex_lock(&s_mu);
+    cJSON *arr = store_load();
+    cJSON *it = cJSON_GetArrayItem(arr, idx);
+    int rc = DG_ERR_NOT_FOUND;
+    if (it) {
+        cJSON *s = cJSON_GetObjectItemCaseSensitive(it, "ssid");
+        if (cJSON_IsString(s)) {
+            snprintf(ssid, cap, "%s", s->valuestring);
+            rc = DG_OK;
+        }
+    }
+    cJSON_Delete(arr);
+    pthread_mutex_unlock(&s_mu);
+    return rc;
 }
 
 int wifi_service_store_json(char *out, size_t cap)
@@ -459,26 +514,38 @@ int wifi_service_status_json(char *out, size_t cap)
 {
     if (!out || cap == 0)
         return DG_ERR_PARAM;
-    char raw[CMD_OUT_MAX];
-    if (run_wpa_cli((char *[]){"status", NULL}, raw, sizeof(raw)) != DG_OK) {
+    wifi_status_t st;
+    if (wifi_service_status_get(&st) != DG_OK) {
         snprintf(out, cap, "{\"state\":\"unavailable\"}");
         return DG_OK;
     }
-    char state[32] = "", ssid[33] = "";
-    char *line = strtok(raw, "\n");
-    while (line) {
-        if (!strncmp(line, "wpa_state=", 10))
-            snprintf(state, sizeof(state), "%s", line + 10);
-        else if (!strncmp(line, "ssid=", 5))
-            snprintf(ssid, sizeof(ssid), "%s", line + 5);
-        line = strtok(NULL, "\n");
-    }
     cJSON *o = cJSON_CreateObject();
-    cJSON_AddStringToObject(o, "state", state);
-    cJSON_AddStringToObject(o, "ssid", ssid);
+    cJSON_AddStringToObject(o, "state", st.state);
+    cJSON_AddStringToObject(o, "ssid", st.ssid);
     char *s = cJSON_PrintUnformatted(o);
     snprintf(out, cap, "%s", s ? s : "{}");
     cJSON_free(s);
     cJSON_Delete(o);
+    return DG_OK;
+}
+
+int wifi_service_status_get(wifi_status_t *out)
+{
+    if (!out)
+        return DG_ERR_PARAM;
+    memset(out, 0, sizeof(*out));
+    char raw[CMD_OUT_MAX];
+    if (run_wpa_cli((char *[]){"status", NULL}, raw, sizeof(raw)) != DG_OK) {
+        snprintf(out->state, sizeof(out->state), "unavailable");
+        return DG_OK;
+    }
+    char *line = strtok(raw, "\n");
+    while (line) {
+        if (!strncmp(line, "wpa_state=", 10))
+            snprintf(out->state, sizeof(out->state), "%s", line + 10);
+        else if (!strncmp(line, "ssid=", 5))
+            snprintf(out->ssid, sizeof(out->ssid), "%s", line + 5);
+        line = strtok(NULL, "\n");
+    }
     return DG_OK;
 }

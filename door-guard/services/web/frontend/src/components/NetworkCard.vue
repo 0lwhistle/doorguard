@@ -10,8 +10,9 @@
   (设备侧解析拒 "001" 形态)。规则实现在 utils/format.js(纯函数,可单测)。
 -->
 <script setup>
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import AppButton from './AppButton.vue'
+import { getWifi, joinWifi, removeWifi, scanWifi } from '../api/network'
 import { ipv4Autodot, ipv4Complete, ipv4Normalize, ipv4Octets, ipv4Pad } from '../utils/format'
 
 const props = defineProps({
@@ -114,6 +115,81 @@ function zero(v) {
   return v === '0.0.0.0'
 }
 
+/* ---- WiFi 管理(net_if=wifi 时展开;psk 不回传,存删只按 ssid) ---- */
+const wifi = reactive({ status: null, networks: [], scan: [], scanning: false })
+const joinForm = reactive({ ssid: '', psk: '' })   /* 点扫描项/手动添加的加入表单 */
+const wifiErr = ref('')
+
+async function loadWifi() {
+  try {
+    const w = await getWifi()
+    wifi.status = w.status || null
+    wifi.networks = w.networks || []
+    wifi.scan = w.scan || []
+  } catch {
+    /* 加载失败保持旧值;下次刷新覆盖 */
+  }
+}
+
+async function onScan() {
+  wifiErr.value = ''
+  try {
+    await scanWifi()
+  } catch { /* 202 外的失败忽略,定时拉取兜底 */ }
+  wifi.scanning = true
+  const poll = () => loadWifi()
+  setTimeout(poll, 4000)
+  setTimeout(poll, 8000)
+  setTimeout(poll, 12000)
+  setTimeout(() => { wifi.scanning = false }, 13000)
+}
+
+function pickScan(item) {
+  wifiErr.value = ''
+  joinForm.ssid = item.ssid
+  joinForm.psk = ''
+}
+
+function pickManual() {
+  wifiErr.value = ''
+  joinForm.ssid = ''
+  joinForm.psk = ''
+}
+
+async function applyJoin() {
+  wifiErr.value = ''
+  try {
+    await joinWifi(joinForm.ssid, joinForm.psk)
+    joinForm.ssid = ''
+    joinForm.psk = ''
+    await loadWifi()
+  } catch (e) {
+    wifiErr.value = e?.message || '加入失败'
+  }
+}
+
+async function onRemove(ssid) {
+  wifiErr.value = ''
+  try {
+    await removeWifi(ssid)
+    await loadWifi()
+  } catch (e) {
+    wifiErr.value = e?.message || '删除失败'
+  }
+}
+
+function isSaved(ssid) {
+  return wifi.networks.some((n) => n.ssid === ssid)
+}
+
+watch(
+  () => props.info,
+  (n) => {
+    if (n && n.net_if === 'wifi')
+      loadWifi()
+  },
+)
+
 defineExpose({ markTouched, form, canApply })
 </script>
 
@@ -161,6 +237,40 @@ defineExpose({ markTouched, form, canApply })
         <label :class="{ active: form.net_if === 'auto' }">
           <input type="radio" value="auto" v-model="form.net_if" /> 自动
         </label>
+      </div>
+
+      <!-- WiFi 管理(选 WiFi 时展开):状态/已存(可删)/扫描结果(点按加入) -->
+      <div v-if="form.net_if === 'wifi'" class="wifi">
+        <div class="wrow">
+          <span class="k">当前</span>
+          <span class="mono">{{ wifi.status?.ssid || '未连接' }}</span>
+        </div>
+        <div class="wactions">
+          <AppButton size="sm" :loading="wifi.scanning" @click="onScan">扫描</AppButton>
+          <AppButton size="sm" variant="ghost" @click="pickManual">手动添加</AppButton>
+        </div>
+        <div class="saved">
+          <span class="k">已存({{ wifi.networks.length }}/8):</span>
+          <span v-for="n in wifi.networks" :key="n.ssid" class="chip">
+            {{ n.ssid }}
+            <a class="del" @click.prevent="onRemove(n.ssid)">×</a>
+          </span>
+          <span v-if="!wifi.networks.length" class="k">无</span>
+        </div>
+        <div v-if="joinForm.ssid !== ''" class="joinbox">
+          <div class="wrow"><span class="k">加入</span><span class="mono">{{ joinForm.ssid }}</span></div>
+          <input v-model.trim="joinForm.psk" placeholder="密码(开放网络留空)" />
+          <AppButton size="sm" @click="applyJoin">连接</AppButton>
+        </div>
+        <div v-if="wifiErr" class="werr">{{ wifiErr }}</div>
+        <div class="scanlist">
+          <button v-for="(s, i) in wifi.scan" :key="s.ssid + i" class="sitem"
+            :class="{ saved: isSaved(s.ssid) }" @click="pickScan(s)">
+            <span class="mono">{{ s.ssid }}</span>
+            <span class="sig">{{ s.locked ? '🔒' : '开放' }} {{ s.signal }} dBm</span>
+          </button>
+          <p v-if="!wifi.scan.length" class="muted small">暂无扫描结果,点「扫描」</p>
+        </div>
       </div>
 
       <div v-if="isStatic" class="fields">
@@ -276,5 +386,83 @@ defineExpose({ markTouched, form, canApply })
   display: flex;
   gap: 10px;
   align-items: center;
+}
+.wifi {
+  border: 1px solid var(--line, #e8f1fb);
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 12px;
+}
+.wrow {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.wactions {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.saved {
+  font-size: 13px;
+  margin-bottom: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--line, #d7e3ee);
+  border-radius: 10px;
+}
+.chip .del {
+  cursor: pointer;
+  color: var(--bad, #c62828);
+  font-weight: 700;
+}
+.joinbox {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.joinbox input {
+  padding: 6px 10px;
+  border: 1px solid var(--line, #d7e3ee);
+  border-radius: 8px;
+}
+.werr {
+  color: var(--bad, #c62828);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.scanlist {
+  display: grid;
+  gap: 6px;
+  max-height: 260px;
+  overflow: auto;
+}
+.sitem {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid var(--line, #d7e3ee);
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+}
+.sitem.saved {
+  border-color: var(--primary, #1976d2);
+}
+.sig {
+  color: var(--muted, #5b7186);
+  font-size: 12px;
 }
 </style>

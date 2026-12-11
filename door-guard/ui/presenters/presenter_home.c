@@ -242,6 +242,8 @@ static void home_on_evt(const ui_evt_t *evt)
         break;                               /* 设备数据维护回执:设备数据页消费
                                                 (漏写这个 case 是 -Wswitch 告警,
                                                 也是「事件静默丢弃」的那类坑) */
+    case UI_EVT_WIFI_SCAN:
+        break;                               /* 扫描完成:WiFi 设置页消费 */
     }
 }
 
