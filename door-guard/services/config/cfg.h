@@ -82,7 +82,6 @@ typedef struct {
     char net_mode[8];          /**< 接口地址来源:"dhcp"(默认)/"static";应用在 modules/net/net_cfg */
     char net_if[8];            /**< 配置目标网卡族:"auto"(缺省)/"eth"/"wifi";net_cfg 选口过滤 */
     char net_ip[16];           /**< 静态 IP(net_mode=static 时生效),点分十进制 */
-    char net_ip[16];           /**< 静态 IP(net_mode=static 时生效),点分十进制 */
     char net_mask[16];         /**< 静态子网掩码,点分十进制 */
     char net_gw[16];           /**< 静态默认网关,空 = 不下发默认路由 */
     /* 硬件参数(json-only;引脚待硬件确认) */
