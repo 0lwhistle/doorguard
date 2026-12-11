@@ -142,7 +142,7 @@ int net_cfg_exclusive_plan(const char *family, char *out, size_t cap)
         return DG_OK;                        /* auto 不干预 */
     const char *plan;
     if (strcmp(family, "eth") == 0) {
-        plan = "wpa_cli -i wlan0 disconnect >/dev/null 2>&1; "
+        plan = "/usr/sbin/wpa_cli -i wlan0 disconnect >/dev/null 2>&1; "
                "dhcpcd -x wlan0 >/dev/null 2>&1; "
                "ip addr flush dev wlan0 >/dev/null 2>&1; "
                "ip link set eth0 up >/dev/null 2>&1; "
@@ -151,8 +151,8 @@ int net_cfg_exclusive_plan(const char *family, char *out, size_t cap)
         plan = "ip link set eth0 down >/dev/null 2>&1; "
                "ip link set eth1 down >/dev/null 2>&1; "
                "ip link set wlan0 up >/dev/null 2>&1; "
-               "wpa_cli -i wlan0 enable_network all >/dev/null 2>&1; "
-               "wpa_cli -i wlan0 reconnect >/dev/null 2>&1";
+               "/usr/sbin/wpa_cli -i wlan0 enable_network all >/dev/null 2>&1; "
+               "/usr/sbin/wpa_cli -i wlan0 reconnect >/dev/null 2>&1";
     } else {
         return DG_ERR_PARAM;                 /* 未知族:不猜、不下命令 */
     }
