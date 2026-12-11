@@ -404,9 +404,7 @@ target_link_libraries(dg_net PUBLIC dg_net_info)
 # crypto:web_auth(PBKDF2)/web_session(RAND)依赖;mongoose 自带 SHA1 无需 shim
 target_link_libraries(dg_net PUBLIC dg_access dg_storage mongoose crypto dg_timeutil
                                     dg_iccard cjson)
-# dg_stream 需要 camera 符号但目标定义早于 dg_camera(tests 分支约束,见该处
-# 注释),这里在 dg_camera 之后补挂链接序;web 门面经此进 dg_net
-target_link_libraries(dg_stream PUBLIC dg_camera)
+# dg_net 组装(web 门面经此进链接序;dg_net 不在 tests 模式构建)
 target_link_libraries(dg_net PUBLIC dg_web_stream)
 
 # 固件版本号:git describe 注入(上位机"设备概览"与 /api/device 显示)。
@@ -508,10 +506,10 @@ target_link_libraries(dg_camera PUBLIC dg_log)
 target_include_directories(dg_display PUBLIC ${CMAKE_SOURCE_DIR}/proto)
 target_include_directories(dg_camera PUBLIC ${CMAKE_SOURCE_DIR}/proto)
 
-# web 监控推流:板/sim 模式补挂 dg_camera 链接序(库本体定义在 tests 的
+# 统一推流层:板/sim 模式补挂 dg_camera 链接序(库本体定义在 tests 的
 # return() 之前,见该处注释;本行只在非 test 模式执行,dg_net→web_stream→
-# camera 的静态链接顺序由此确定)
-target_link_libraries(dg_web_stream PUBLIC dg_camera)
+# dg_stream→camera 的静态链接顺序由此确定)
+target_link_libraries(dg_stream PUBLIC dg_camera)
 
 # rockiva 视觉链接(dg_vision 引用 camera/storage/cfg 符号;
 # 必须在这些库定义之后,CMake 才能建立正确的静态链接顺序)
