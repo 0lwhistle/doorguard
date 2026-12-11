@@ -156,8 +156,14 @@ static void on_scan(lv_event_t *e)
 {
     (void)e;
     int rc = wifi_service_scan();
+    if (rc == DG_ERR_BUSY) {
+        /* 已在队列:这次点按不是失败,保持「扫描中」等回执 */
+        if (s_btn_scan)
+            dg_btn_set_label(s_btn_scan, _("扫描中"));
+        return;
+    }
     if (rc != DG_OK) {
-        /* 已在队列/服务未就绪:别把按钮永久停在「扫描中」 */
+        /* 服务未就绪等真失败:复位按钮,别永久停在「扫描中」 */
         if (s_btn_scan)
             dg_btn_set_label(s_btn_scan, _("扫描"));
         dg_popup_fail(_("扫描失败,请重试"), 1500, NULL, NULL);
