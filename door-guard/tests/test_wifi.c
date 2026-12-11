@@ -79,9 +79,33 @@ static void t_quote(void)
     DG_CHECK(buf[0] == '"' && buf[strlen(buf) - 1] == '"');
 }
 
+/* ---- wpa_unescape:\xNN 转义解码(中文 SSID 板上实测形态) ---- */
+
+static void t_unescape(void)
+{
+    printf("[W3] wpa 转义解码(\\xNN→UTF-8 字节)\n");
+    char out[64];
+
+    wpa_unescape("\\xe8\\xbf\\x9e\\xe4\\xb8\\x80", out, sizeof(out));
+    DG_CHECK(strcmp(out, "连一") == 0);          /* UTF-8 字节还原 */
+
+    wpa_unescape("plain", out, sizeof(out));
+    DG_CHECK(strcmp(out, "plain") == 0);
+
+    wpa_unescape("a\\\\b", out, sizeof(out));    /* \\ → \ */
+    DG_CHECK(strcmp(out, "a\\b") == 0);
+
+    wpa_unescape("q\\\"q", out, sizeof(out));    /* \" → " */
+    DG_CHECK(strcmp(out, "q\"q") == 0);
+
+    wpa_unescape("bad\\xZZtail", out, sizeof(out)); /* 无效转义原样保留 */
+    DG_CHECK(strstr(out, "tail") != NULL);
+}
+
 int main(void)
 {
     t_scan_parse();
     t_quote();
+    t_unescape();
     DG_TEST_EXIT();
 }

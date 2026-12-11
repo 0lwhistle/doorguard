@@ -924,6 +924,51 @@ static void handle_wifi_scan(struct mg_connection *c, struct mg_http_message *hm
     json_msg(c, 500, "扫描启动失败");
 }
 
+/* join/remove 含多次阻塞 wpa_cli 控制口往返(实测 supplicant 忙时单次可达
+ * 数秒)——**决不占 loop 线程**(与 net_cfg apply_worker 同纪律):校验在
+ * 请求线程做,真正的 wpa 操作 detached worker 执行,202 立即回 */
+typedef struct {
+    char ssid[33];
+    char psk[64];
+} wifi_job_t;
+
+static void *wifi_join_worker(void *arg)
+{
+    wifi_job_t *j = arg;
+    int rc = wifi_service_join(j->ssid, j->psk);
+    if (rc == DG_OK)
+        DG_LOGI(TAG, "WiFi join 生效: %s", j->ssid);
+    else
+        DG_LOGW(TAG, "WiFi join 失败(%d): %s", rc, j->ssid);
+    free(j);
+    return NULL;
+}
+
+static void *wifi_remove_worker(void *arg)
+{
+    wifi_job_t *j = arg;
+    int rc = wifi_service_remove(j->ssid);
+    if (rc != DG_OK)
+        DG_LOGW(TAG, "WiFi 删除失败(%d): %s", rc, j->ssid);
+    free(j);
+    return NULL;
+}
+
+static void spawn_wifi_job(void *(*fn)(void *), const char *ssid,
+                           const char *psk)
+{
+    wifi_job_t *j = calloc(1, sizeof(*j));
+    if (!j)
+        return;
+    snprintf(j->ssid, sizeof(j->ssid), "%s", ssid ? ssid : "");
+    snprintf(j->psk, sizeof(j->psk), "%s", psk ? psk : "");
+    pthread_t tid;
+    if (pthread_create(&tid, fn, j, NULL) == 0)
+        pthread_detach(tid);
+    else
+        free(j);
+}
+
 static void handle_wifi_join(struct mg_connection *c, struct mg_http_message *hm)
 {
     if (!check_token(hm)) {
@@ -944,26 +989,23 @@ static void handle_wifi_join(struct mg_connection *c, struct mg_http_message *hm
     const cJSON *jpsk = cJSON_GetObjectItemCaseSensitive(req, "psk");
     const char *ssid = cJSON_IsString(jssid) ? jssid->valuestring : "";
     const char *psk = cJSON_IsString(jpsk) ? jpsk->valuestring : "";
-    if (!ssid[0] || strlen(ssid) > 32) {
-        cJSON_Delete(req);
-        json_msg(c, 400, "SSID 须为 1~32 字节");
-        return;
-    }
+    bool bad = false;
+    char msg[64] = "";
     size_t plen = strlen(psk);
-    if (plen > 0 && (plen < 8 || plen > 63)) {
-        cJSON_Delete(req);
-        json_msg(c, 400, "WPA 密码须 8~63 字符;开放网络留空");
-        return;
+    if (!ssid[0] || strlen(ssid) > 32) {
+        bad = true;
+        snprintf(msg, sizeof(msg), "SSID 须为 1~32 字节");
+    } else if (plen > 0 && (plen < 8 || plen > 63)) {
+        bad = true;
+        snprintf(msg, sizeof(msg), "WPA 密码须 8~63 字符;开放网络留空");
     }
-    int rc = wifi_service_join(ssid, psk);
     cJSON_Delete(req);
-    if (rc == DG_OK) {
-        json_msg(c, 202, "已受理:凭据已保存并开始连接");
+    if (bad) {
+        json_msg(c, 400, msg);
         return;
     }
-    json_msg(c, rc == DG_ERR_BUSY ? 400 : 500,
-             rc == DG_ERR_BUSY ? "已存网络已满(8 条),请先删除再添加"
-                               : "加入失败");
+    spawn_wifi_job(wifi_join_worker, ssid, psk);
+    json_msg(c, 202, "已受理:凭据保存与连接在后台进行");
 }
 
 static void handle_wifi_delete(struct mg_connection *c, struct mg_http_message *hm)
@@ -978,13 +1020,8 @@ static void handle_wifi_delete(struct mg_connection *c, struct mg_http_message *
         json_msg(c, 400, "缺少 ssid 参数");
         return;
     }
-    int rc = wifi_service_remove(ssid);
-    if (rc == DG_OK) {
-        json_msg(c, 200, "已删除并同步 supplicant");
-        return;
-    }
-    json_msg(c, rc == DG_ERR_NOT_FOUND ? 404 : 500,
-             rc == DG_ERR_NOT_FOUND ? "该网络不在已存列表" : "删除失败");
+    spawn_wifi_job(wifi_remove_worker, ssid, NULL);
+    json_msg(c, 202, "已受理:后台删除");
 }
 
 /* 扫描完成 → WS 轻通知(320B 上限,结果数据由前端回 GET /api/wifi 拉) */

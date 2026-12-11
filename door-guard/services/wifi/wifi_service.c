@@ -14,7 +14,9 @@
 #include "wifi_service.h"
 
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -85,13 +87,40 @@ static int run_wpa_cli(char *const argv_extra[], char *out, size_t cap)
     }
     close(fds[1]);
 
+    /* 硬超时:supplicant 忙时 wpa_cli 会卡在控制口(实测 join 卡死 mongoose
+     * loop 的先例)——5s 未见 EOF 即 SIGKILL 子进程,返回 TIMEOUT */
     size_t got = 0;
-    if (out && cap) {
-        ssize_t r;
-        while (got < cap - 1 &&
-               (r = read(fds[0], out + got, cap - 1 - got)) > 0)
-            got += (size_t)r;
+    bool timed_out = false;
+    long deadline = 5000;                /* ms */
+    while (out && cap && got < cap - 1) {
+        struct pollfd pfd = { .fd = fds[0], .events = POLLIN };
+        int pr = poll(&pfd, 1, (int)deadline);
+        if (pr == 0) {
+            timed_out = true;
+            break;
+        }
+        if (pr < 0)
+            break;
+        ssize_t r = read(fds[0], out + got, cap - 1 - got);
+        if (r <= 0)
+            break;
+        got += (size_t)r;
+        deadline = 2000;                 /* 首包后再给 2s 收尾 */
+    }
+    if (out && cap)
         out[got] = '\0';
+    if (timed_out) {
+        kill(pid, SIGKILL);
+        close(fds[0]);
+        waitpid(pid, NULL, 0);
+        return DG_ERR_TIMEOUT;
+    }
+    /* 排空剩余输出(非收集模式 out==NULL 也读掉防子进程 SIGPIPE 卡住) */
+    char sink[256];
+    struct pollfd pfd = { .fd = fds[0], .events = POLLIN };
+    while (poll(&pfd, 1, 300) > 0) {
+        if (read(fds[0], sink, sizeof(sink)) <= 0)
+            break;
     }
     close(fds[0]);
 
@@ -332,6 +361,43 @@ static void first_run_import(void)
 
 /* ---- 扫描(worker 线程) ---- */
 
+/* wpa 转义解码:wpa_cli 对非 ASCII SSID 输出 \xNN 序列(板测中文 SSID
+ * 呈 \xe8\xbf\x9e…),按字节还原;\\ 与 \" 亦还原 */
+static void wpa_unescape(const char *in, char *out, size_t cap)
+{
+    size_t n = 0;
+    for (const char *p = in; *p && n + 1 < cap; p++) {
+        if (*p != '\\') {
+            out[n++] = *p;
+            continue;
+        }
+        p++;
+        if (*p == 'x' || *p == 'X') {
+            unsigned v = 0;
+            int cnt = 0;
+            while (cnt < 2 && p[1] &&
+                   ((p[1] >= '0' && p[1] <= '9') ||
+                    (p[1] >= 'a' && p[1] <= 'f') ||
+                    (p[1] >= 'A' && p[1] <= 'F'))) {
+                char c = p[1];
+                v = v * 16 + (unsigned)(c <= '9' ? c - '0'
+                                                : (c | 0x20) - 'a' + 10);
+                p++;
+                cnt++;
+            }
+            if (cnt == 2)
+                out[n++] = (char)v;
+        } else if (*p == '\\' || *p == '"') {
+            out[n++] = *p;
+        } else if (*p == '\0') {
+            break;
+        } else {
+            out[n++] = *p;               /* 未知转义:原样保留字符 */
+        }
+    }
+    out[n] = '\0';
+}
+
 /* scan_results 行解析:bssid\tfreq\tsignal\tflags\tssid(rest,可含制表符)
  * 同名去重保最强;填充条目数组(单源,scan_json 从数组拼) */
 static void parse_scan_results(char *raw)
@@ -360,9 +426,12 @@ static void parse_scan_results(char *raw)
         bool locked = strstr(flags, "PSK") || strstr(flags, "EAP") ||
                       strstr(flags, "WEP");
 
+        char ussid[128];
+        wpa_unescape(ssid, ussid, sizeof(ussid));   /* \xNN → UTF-8 字节 */
+
         wifi_scan_item_t *dup = NULL;
         for (int i = 0; i < s_scan_n; i++) {
-            if (strcmp(s_scan_items[i].ssid, ssid) == 0)
+            if (strcmp(s_scan_items[i].ssid, ussid) == 0)
             {
                 dup = &s_scan_items[i];
                 break;
@@ -376,7 +445,7 @@ static void parse_scan_results(char *raw)
             continue;
         }
         wifi_scan_item_t *o = &s_scan_items[s_scan_n++];
-        snprintf(o->ssid, sizeof(o->ssid), "%s", ssid);
+        snprintf(o->ssid, sizeof(o->ssid), "%s", ussid);
         snprintf(o->signal, sizeof(o->signal), "%s", signal);
         o->locked = locked;
     }
