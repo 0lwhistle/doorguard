@@ -95,7 +95,7 @@ static bool load_rtspserver(void)
     }
     static const struct {
         const char *name;
-        void *slot;
+        void **slot;
     } syms[] = {
         { "gst_rtsp_server_new", (void *)&s_fn.server_new },
         { "gst_rtsp_server_set_address", (void *)&s_fn.server_set_address },
