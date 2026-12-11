@@ -144,17 +144,26 @@ add_library(dg_jpeg STATIC modules/jpeg/dg_jpeg.c)
 target_include_directories(dg_jpeg PUBLIC ${CMAKE_SOURCE_DIR}/modules/jpeg)
 target_link_libraries(dg_jpeg PUBLIC dg_proto ${DG_JPEG_LIB})
 
-# web 监控推流库(2026-10-14):编码线程 10fps 拉 camera_latest 降采样编 JPEG,
-# 发布双缓冲;web_server(loop 定时器)是唯一发送方,规格见 web_stream.h。
-# 定义必须早于 tests 分支的 return()(test 模式不解析文件后半段,而
-# test_stream 要链它);camera 符号在此挂不上(tests 模式无 dg_camera 目标,
+# 统一推流层(2026-12-11 RTSP 翻案重启 P1):stream_core(线程/时钟/订阅/
+# 相机声明,S1 硬约束=全仓唯一 camera_stream_preview_set 调用方)+ ws_jpeg_sink
+# (降采样编码发布);web 门面见 services/web/web_stream.c,RTSP sink(P2)直接
+# 挂 core。定义必须早于 tests 分支的 return()(test 模式不解析文件后半段,
+# 而 test_stream 要链它);camera 符号在此挂不上(tests 模式无 dg_camera 目标,
 # 由测试内相机桩提供)——板/sim 模式在 dg_camera 定义后补挂链接序
+add_library(dg_stream STATIC services/stream/stream_core.c
+                             services/stream/ws_jpeg_sink.c)
+target_include_directories(dg_stream PUBLIC ${CMAKE_SOURCE_DIR}/services
+                                            ${CMAKE_SOURCE_DIR}/services/stream
+                                            ${CMAKE_SOURCE_DIR}/modules/camera
+                                            ${CMAKE_SOURCE_DIR}/proto)
+target_link_libraries(dg_stream PUBLIC dg_jpeg dg_config dg_log dg_timeutil)
+
+# web 门面(2026-10-14 版 web_stream 对外 API 逐项保持;web_server 是唯一
+# 发送方,规格见 web_stream.h)
 add_library(dg_web_stream STATIC services/web/web_stream.c)
 target_include_directories(dg_web_stream PUBLIC ${CMAKE_SOURCE_DIR}/services
-                                                ${CMAKE_SOURCE_DIR}/services/web
-                                                ${CMAKE_SOURCE_DIR}/modules/camera
-                                                ${CMAKE_SOURCE_DIR}/proto)
-target_link_libraries(dg_web_stream PUBLIC dg_jpeg dg_config dg_log dg_timeutil)
+                                                ${CMAKE_SOURCE_DIR}/services/web)
+target_link_libraries(dg_web_stream PUBLIC dg_stream)
 
 # ---- LVGL 9.5(vendored,同一 `lvgl` 目标名)。原「DG_USE_LVGL9=OFF 回退
 # 8.3」常绿通道已删(2026-10-25 B5-3):dg_ui 是纯 v9 API,OFF 分支从未编译
@@ -395,7 +404,9 @@ target_link_libraries(dg_net PUBLIC dg_net_info)
 # crypto:web_auth(PBKDF2)/web_session(RAND)依赖;mongoose 自带 SHA1 无需 shim
 target_link_libraries(dg_net PUBLIC dg_access dg_storage mongoose crypto dg_timeutil
                                     dg_iccard cjson)
-# web_stream 目标定义在 dg_camera 之后(见该处注释),这里补挂进 dg_net
+# dg_stream 需要 camera 符号但目标定义早于 dg_camera(tests 分支约束,见该处
+# 注释),这里在 dg_camera 之后补挂链接序;web 门面经此进 dg_net
+target_link_libraries(dg_stream PUBLIC dg_camera)
 target_link_libraries(dg_net PUBLIC dg_web_stream)
 
 # 固件版本号:git describe 注入(上位机"设备概览"与 /api/device 显示)。

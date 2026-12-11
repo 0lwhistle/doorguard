@@ -1,19 +1,20 @@
 /*
- * web_stream.h — web 监控推流(2026-10-14,spec-network §1:WS 周期推 JPEG 快照)
+ * web_stream.h — web 监控推流对外 API(2026-10-14 定版;2026-12-12 起为
+ * 统一推流层门面,语义逐项不变)
  *
- * 职责:把相机最新帧按固定帧率(10fps)降采样 + JPEG 编码,发布到进程内
- * 双缓冲;传输(mg_ws_send)在 web_server 的 loop 线程做,本模块绝不碰连接。
- * 编码线程自己拉 camera_latest()(pull,与 UI 轮询同款语义),不进事件总线、
- * 不占 NV12 监听槽(vision 独占)——相机侧只按位或打开 XRGB 转换
- * (camera_stream_preview_set)。**平时不跑**(用户拍板):web 页面点开始才
- * 订阅;无人订阅时线程睡在条件变量上(零唤醒),取帧开关同步关闭;
- * 断连/判死的退订路径见 web_server 的在线检测(周期 Ping+超时判死)。
+ * 实现:线程/时钟/订阅记账/相机取帧声明在 services/stream/stream_core,
+ * JPEG 编码发布在 stream/ws_jpeg_sink,本文件只剩 API 适配(spec-network
+ * 「监控视频实时推流」条是行为口径的权威源)。web_server 是唯一发送方
+ * (loop 定时器按 seq 变化拉快照),本模块绝不碰连接。订阅驱动、无人停拍
+ * 的「平时不跑」拍板不变;断连/判死的退订路径见 web_server 在线检测。
  *
- * 用户拍板(2026-10-14):总开关 web.video_enabled 默认开;帧率固定 10fps
- * 不做档位;设备端不做"远程预览中"提示。
+ * 用户拍板(2026-10-14,沿用):总开关 web.video_enabled 默认开;帧率固定
+ * 10fps 不做档位;设备端不做"远程预览中"提示。
  */
 #ifndef DG_WEB_STREAM_H
 #define DG_WEB_STREAM_H
+
+#include "stream/ws_jpeg_sink.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -23,16 +24,17 @@
 extern "C" {
 #endif
 
-/** 发布缓冲容量(640 长边 q95 最坏情况的余量;发送侧按此分配拷贝缓冲) */
-#define DG_WEB_STREAM_JPEG_CAP (128 * 1024)
+/** 发布缓冲容量(640 长边 q95 最坏情况的余量;发送侧按此分配拷贝缓冲)。
+ * 兼容别名——容量真身在 stream/ws_jpeg_sink.h(DG_WS_JPEG_CAP) */
+#define DG_WEB_STREAM_JPEG_CAP DG_WS_JPEG_CAP
 
-/** 起编码线程(幂等)。配置 web.video_enabled=0 时空转启动,订阅请求被拒 */
+/** 起推流服务(幂等)。配置 web.video_enabled=0 时空转启动,订阅请求被拒 */
 int web_stream_start(void);
 
-/** 停编码线程(join);幂等 */
+/** 停推流服务(join);幂等 */
 void web_stream_stop(void);
 
-/** 推流可用(配置开 && 线程在跑);false 时 video_on 应显式拒绝 */
+/** ws sink 可用(配置开 && 服务在跑);false 时 video_on 应显式拒绝 */
 bool web_stream_available(void);
 
 /**
@@ -45,7 +47,7 @@ int web_stream_viewer_add(void);
 /** 订阅计数 -1:连接断开/video_off 时必须配对调用(归零即停编码) */
 void web_stream_viewer_remove(void);
 
-/** 当前是否有订阅者(日志/诊断用) */
+/** 推流在跑(聚合订阅 >0;日志/诊断/发送侧短路用) */
 bool web_stream_active(void);
 
 /**

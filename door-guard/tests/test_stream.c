@@ -1,18 +1,22 @@
 /*
- * test_stream.c — web 监控推流测试(2026-10-14)
+ * test_stream.c — web 监控推流测试(2026-10-14;2026-12-12 起含统一推流层
+ * stream_core 直测段)
  *
  * tests 模式不编 dg_camera(tests 分支在主 CMakeLists 的 return() 之前,
  * 该目标只在板/sim 模式定义),所以这里用相机桩:camera_latest 返回可控帧、
  * camera_stream_preview_set 记录取帧开关——顺带把「订阅开取帧/退订释放取帧」
- * 变成可断言行为。覆盖:编码发布(SOI/EOI/降采样尺寸)、10fps 节流上限、
- * 重复帧跳过、退订即停+取帧释放、配置关闭时订阅被拒。发送侧(WS 二进制)
- * 不在宿主范围,板上手验。
+ * 变成可断言行为。覆盖:门面全链(编码发布 SOI/EOI/降采样尺寸、10fps 节流
+ * 上限、重复帧跳过、退订即停+取帧释放、配置关闭时订阅被拒)+ core 直测
+ * (fake sink 派发、聚合记账——一路退订不停车/全退才停、BUSY 上限、越界
+ * 槽位拒绝)。发送侧(WS 二进制)不在宿主范围,板上手验。
  */
 #include "cfg.h"
 #include "camera.h"
 #include "dg_jpeg.h"
 #include "dg_test.h"
+#include "err.h"
 #include "storage.h"
+#include "stream/stream_core.h"
 #include "web_stream.h"
 
 #include <stdio.h>
@@ -246,6 +250,78 @@ static void test_disabled_rejected(void)
     web_stream_stop();
 }
 
+/* ---- stream_core 直测(fake sink;聚合记账是 P2 双 sink 停车语义的锚) ---- */
+
+static int s_fake_frames;                     /* on_frame 派发计数 */
+
+static void fake_on_frame(const camera_frame_t *f, void *ud)
+{
+    (void)f;
+    (void)ud;
+    s_fake_frames++;
+}
+
+static int fake_start(void *ud)
+{
+    (void)ud;
+    return DG_OK;
+}
+
+static void fake_stop(void *ud)
+{
+    (void)ud;
+}
+
+static bool fake_frames_moving(void)
+{
+    int n = s_fake_frames;
+    msleep(120);
+    return s_fake_frames > n;
+}
+
+static void test_core_fake_sinks(void)
+{
+    dg_stream_sink_t a = { .name = "a", .fps = 10, .max_viewers = 1,
+                           .start = fake_start, .stop = fake_stop,
+                           .on_frame = fake_on_frame };
+    dg_stream_sink_t b = { .name = "b", .fps = 20, .max_viewers = 1,
+                           .start = fake_start, .stop = fake_stop,
+                           .on_frame = fake_on_frame };
+    const dg_stream_sink_t *sinks[2] = { &a, &b };
+
+    DG_CHECK(stream_core_start(sinks, 2) == DG_OK);
+    DG_CHECK(stream_core_available(0) && stream_core_available(1));
+    DG_CHECK(stream_core_available(-1) == false);
+    DG_CHECK(stream_core_available(2) == false);
+    DG_CHECK(stream_core_active() == false);
+    DG_CHECK(stream_core_viewer_add(2) == DG_ERR_UNSUPPORTED);   /* 越界槽位 */
+    DG_CHECK(stream_core_viewer_add(-1) == DG_ERR_UNSUPPORTED);
+
+    DG_CHECK(stream_core_viewer_add(0) == DG_OK);
+    DG_CHECK(stream_core_viewer_add(0) == DG_ERR_BUSY);          /* 上限 1 */
+
+    /* 聚合记账:a 单订 → 派发流动;加订 b(20fps)后退订 a,b 独撑不停车 */
+    DG_CHECK(wait_for(claimed_on, 1000));
+    frame_push();
+    DG_CHECK(wait_for(fake_frames_moving, 1000));
+    DG_CHECK(stream_core_viewer_add(1) == DG_OK);
+    stream_core_viewer_remove(0);
+    DG_CHECK(wait_for(fake_frames_moving, 1000));
+    DG_CHECK(s_claim_on);                       /* 聚合仍有订阅:claim 不放 */
+
+    /* 全退:聚合归零 → 停车释放取帧,派发停 */
+    stream_core_viewer_remove(1);
+    DG_CHECK(wait_for(claimed_off, 1000));
+    DG_CHECK(stream_core_active() == false);
+    int n = s_fake_frames;
+    frame_push();
+    msleep(300);
+    DG_CHECK(s_fake_frames == n);               /* 停车后不再派发 */
+
+    stream_core_stop();
+    DG_CHECK(stream_core_available(0) == false);
+}
+
 int main(void)
 {
     setup_env(1);
@@ -259,6 +335,7 @@ int main(void)
     test_repeat_frame_skipped(last);
     test_unsubscribe_stops();
     test_disabled_rejected();
+    test_core_fake_sinks();    /* core 直测:聚合记账/派发/BUSY(fake sink) */
 
     web_stream_stop();
     storage_deinit();
