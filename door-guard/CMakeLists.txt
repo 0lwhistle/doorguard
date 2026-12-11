@@ -158,6 +158,20 @@ target_include_directories(dg_stream PUBLIC ${CMAKE_SOURCE_DIR}/services
                                             ${CMAKE_SOURCE_DIR}/proto)
 target_link_libraries(dg_stream PUBLIC dg_jpeg dg_config dg_log dg_timeutil)
 
+# RTSP sink(P2,2026-12-11 翻案重启):板模式且 sysroot 有 gst-rtsp-server 开发面
+# 才编真实现(M1 门控,libasound EXISTS 模式同款);PC/tests 无 sysroot 或无头
+# → stub 顶替(start 恒 UNSUPPORTED),三构建模式全过。板实现核心 gst 直链
+# (v4 rootfs 现役),rtspserver 走 dlsym(M2:dlopen 探测降级,缺席不影响加载)
+if(EXISTS "${CMAKE_SYSROOT}/usr/include/gstreamer-1.0/gst/rtsp-server/rtsp-server.h")
+    target_sources(dg_stream PRIVATE services/stream/rtsp_sink.c)
+    target_include_directories(dg_stream PRIVATE ${CMAKE_SYSROOT}/usr/include/gstreamer-1.0
+                                                 ${CMAKE_SYSROOT}/usr/include/glib-2.0
+                                                 ${CMAKE_SYSROOT}/usr/lib/glib-2.0/include)
+    target_link_libraries(dg_stream PUBLIC gstreamer-1.0 gobject-2.0 glib-2.0)
+else()
+    target_sources(dg_stream PRIVATE services/stream/rtsp_sink_stub.c)
+endif()
+
 # web 门面(2026-10-14 版 web_stream 对外 API 逐项保持;web_server 是唯一
 # 发送方,规格见 web_stream.h)
 add_library(dg_web_stream STATIC services/web/web_stream.c)
