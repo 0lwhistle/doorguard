@@ -204,6 +204,9 @@ static int store_find(cJSON *arr, const char *ssid)
 
 /* ---- supplicant 同步 ---- */
 
+/* 转义解码(实现见扫描段;list_networks/get_network 同样输出 \xNN 形态) */
+static void wpa_unescape(const char *in, char *out, size_t cap);
+
 /* 清运行态全部网络块(conf 文件不动):list_networks 解析 id 列 → 逐个 remove */
 static void supplicant_clear(void)
 {
@@ -284,32 +287,55 @@ static void supplicant_select(const char *ssid)
         if (!t2)
             continue;
         *t2 = '\0';
-        if (strcmp(s2, ssid) == 0) {
+        /* list_networks 对非 ASCII SSID 输出 \xNN 转义,须还原后再比 */
+        char plain[33];
+        wpa_unescape(s2, plain, sizeof(plain));
+        if (strcmp(plain, ssid) == 0) {
             char idbuf[16];
             snprintf(idbuf, sizeof(idbuf), "%ld", id);
             run_wpa_cli((char *[]){"select_network", idbuf, NULL}, NULL, 0);
+            /* select_network 会把其余网络块置为 disabled,选中者连不上时
+             * 不会自动回退(2026-12-11 板测:join 不存在 AP → 永久断网,
+             * 串口 enable_network all 才拉回)。立即重新启用全部,给失败
+             * 路径留回退。 */
+            run_wpa_cli((char *[]){"enable_network", "all", NULL}, NULL, 0);
             return;
         }
     }
 }
 
-/* 存储全量 → supplicant 运行态(开机与增删后共用) */
+/* 存储全量 → supplicant 运行态(开机与增删后共用)。锁内只做快照,
+ * wpa_cli 慢调用放锁外——HTTP 侧 store_json/scan_json 也拿 s_mu,若在锁内
+ * 逐个跑 wpa_cli,supplicant 忙时会把 netcore loop 堵到心跳超龄(2026-12-11
+ * 板上实证:删网络后 web 被看门狗判死)。调用者不得持 s_mu 进入。 */
 static void push_store(void)
 {
+    char ssids[WIFI_STORE_MAX][33];
+    char psks[WIFI_STORE_MAX][64];
+    int n = 0;
+
     pthread_mutex_lock(&s_mu);
     cJSON *arr = store_load();
-    supplicant_clear();
     cJSON *it;
     cJSON_ArrayForEach(it, arr)
     {
+        if (n >= WIFI_STORE_MAX)
+            break;
         cJSON *s = cJSON_GetObjectItemCaseSensitive(it, "ssid");
         cJSON *p = cJSON_GetObjectItemCaseSensitive(it, "psk");
-        if (cJSON_IsString(s))
-            supplicant_add(s->valuestring,
-                           cJSON_IsString(p) ? p->valuestring : "");
+        if (!cJSON_IsString(s) || !s->valuestring[0])
+            continue;
+        snprintf(ssids[n], sizeof(ssids[n]), "%s", s->valuestring);
+        snprintf(psks[n], sizeof(psks[n]), "%s",
+                 cJSON_IsString(p) ? p->valuestring : "");
+        n++;
     }
     cJSON_Delete(arr);
     pthread_mutex_unlock(&s_mu);
+
+    supplicant_clear();
+    for (int i = 0; i < n; i++)
+        supplicant_add(ssids[i], psks[i]);
 }
 
 /* get_network 输出去引号(wpa_cli 回 "值" 形态;空串原样) */
@@ -353,9 +379,11 @@ static void first_run_import(void)
             if (run_wpa_cli((char *[]){"get_network", idbuf, "ssid", NULL},
                             o2, sizeof(o2)) == DG_OK)
             {
-                strncpy(ssid, o2, sizeof(ssid) - 1);   /* 有界拷贝消告警 */
-                ssid[sizeof(ssid) - 1] = '\0';
+                snprintf(ssid, sizeof(ssid), "%.32s", o2);   /* 精度限长,免截断告警 */
                 unquote(ssid);
+                char plain[33];                /* get_network 同样输出 \xNN */
+                wpa_unescape(ssid, plain, sizeof(plain));
+                snprintf(ssid, sizeof(ssid), "%.32s", plain);
             }
             if (run_wpa_cli((char *[]){"get_network", idbuf, "psk", NULL},
                             o2, sizeof(o2)) == DG_OK)
@@ -466,8 +494,7 @@ static void parse_scan_results(char *raw)
             continue;
         }
         wifi_scan_item_t *o = &s_scan_items[s_scan_n++];
-        strncpy(o->ssid, ussid, sizeof(o->ssid) - 1);  /* 有界拷贝消告警 */
-        o->ssid[sizeof(o->ssid) - 1] = '\0';
+        snprintf(o->ssid, sizeof(o->ssid), "%.32s", ussid);   /* 精度限长免告警 */
         snprintf(o->signal, sizeof(o->signal), "%s", signal);
         o->locked = locked;
     }
@@ -752,13 +779,11 @@ static int join_sync(const char *ssid, const char *psk)
     }
     int rc = store_save(arr);
     cJSON_Delete(arr);
-    if (rc != DG_OK) {
-        pthread_mutex_unlock(&s_mu);
+    pthread_mutex_unlock(&s_mu);         /* push_store/select 内含 wpa_cli,不持锁 */
+    if (rc != DG_OK)
         return rc;
-    }
     push_store();
     supplicant_select(ssid);             /* 立即选网(不等 supplicant 扫描自选) */
-    pthread_mutex_unlock(&s_mu);
     DG_LOGI(TAG, "加入网络 %s(psk %s)", ssid, psk && psk[0] ? "已设" : "开放");
     return DG_OK;
 }
@@ -782,23 +807,34 @@ static int remove_sync(const char *ssid)
     cJSON_DeleteItemFromArray(arr, idx);
     int rc = store_save(arr);
     cJSON_Delete(arr);
-    if (rc != DG_OK) {
-        pthread_mutex_unlock(&s_mu);
+    pthread_mutex_unlock(&s_mu);         /* push_store 内含 wpa_cli,不持锁 */
+    if (rc != DG_OK)
         return rc;
-    }
     push_store();
-    pthread_mutex_unlock(&s_mu);
     DG_LOGI(TAG, "删除网络 %s", ssid);
     return DG_OK;
 }
 
-/* 公共入口:入队即返回(async;结果看日志与 GET /api/wifi 状态) */
+/* 公共入口:入队即返回(async;结果看日志与 GET /api/wifi 状态)。
+ * 上限/存在性在入队前同步预检——HTTP 层要按契约立即回 400/404,
+ * 不能等 worker 事后才知道(2026-12-11 板测:删不存在 ssid 回了 202)。 */
 int wifi_service_join(const char *ssid, const char *psk)
 {
     if (!ssid || !ssid[0])
         return DG_ERR_PARAM;
     pthread_mutex_lock(&s_mu);
     bool up = s_running;
+    if (up) {
+        cJSON *arr = store_load();
+        int idx = store_find(arr, ssid);
+        int n = cJSON_GetArraySize(arr);
+        cJSON_Delete(arr);
+        if (idx < 0 && n >= WIFI_STORE_MAX) {
+            pthread_mutex_unlock(&s_mu);
+            DG_LOGW(TAG, "已存网络满 %d 条,拒绝加入 %s", WIFI_STORE_MAX, ssid);
+            return DG_ERR_BUSY;
+        }
+    }
     pthread_mutex_unlock(&s_mu);
     if (!up)
         return DG_ERR_NOT_INIT;
@@ -811,9 +847,17 @@ int wifi_service_remove(const char *ssid)
         return DG_ERR_PARAM;
     pthread_mutex_lock(&s_mu);
     bool up = s_running;
+    int idx = -1;
+    if (up) {
+        cJSON *arr = store_load();
+        idx = store_find(arr, ssid);
+        cJSON_Delete(arr);
+    }
     pthread_mutex_unlock(&s_mu);
     if (!up)
         return DG_ERR_NOT_INIT;
+    if (idx < 0)
+        return DG_ERR_NOT_FOUND;
     return enqueue(WIFI_OP_REMOVE, ssid, NULL);
 }
 

@@ -973,7 +973,7 @@ static void handle_wifi_join(struct mg_connection *c, struct mg_http_message *hm
         return;
     }
     json_msg(c, rc == DG_ERR_BUSY ? 400 : 500,
-             rc == DG_ERR_BUSY ? "处理队列忙,请稍后重试" : "加入失败");
+             rc == DG_ERR_BUSY ? "处理队列忙,或已存网络满 8 条(先删一条)" : "加入失败");
 }
 
 static void handle_wifi_delete(struct mg_connection *c, struct mg_http_message *hm)
@@ -991,6 +991,10 @@ static void handle_wifi_delete(struct mg_connection *c, struct mg_http_message *
     int rc = wifi_service_remove(ssid);
     if (rc == DG_OK) {
         json_msg(c, 202, "已受理:后台删除");
+        return;
+    }
+    if (rc == DG_ERR_NOT_FOUND) {
+        json_msg(c, 404, "网络不存在");
         return;
     }
     json_msg(c, rc == DG_ERR_BUSY ? 400 : 500,

@@ -7,11 +7,12 @@
  *     wpa_supplicant.conf 里的出厂块只是 app 起来前的兜底,推完即被取代;
  *   - 增/删都改存储 + 即时同步 supplicant 运行态(用户拍板诉求:加和删都
  *     必须说了算,只写 conf 文件做不到彻底删除语义);
- *   - 扫描异步(独立线程,完成发 EV_WIFI_SCAN_DONE),结果 getter 取;
+ *   - 扫描异步(常驻 worker 串行执行,完成发 EV_WIFI_SCAN_DONE),结果 getter 取;
  *   - wpa_cli 交互 fork+execvp 参数数组直 exec,不经 shell——SSID/PSK 天然
  *     免注入,不需要任何转义。
  *
- * 线程契约:对外接口可从任意线程调用(内部互斥);扫描在独立 worker 完成。
+ * 线程契约:对外接口可从任意线程调用(内部互斥);扫描/增删统一入队,由启动期
+ * 建好的常驻 worker 串行执行(板上实测运行时 pthread_create 会崩,严禁新开线程)。
  * 地址(IP/掩码/网关)不归本服务——仍走 net_cfg(net_if 族 + dup_scan 防护)。
  */
 #ifndef DG_WIFI_SERVICE_H
@@ -69,7 +70,7 @@ int wifi_service_store_json(char *out, size_t cap);
  *  psk 空串 = 开放网络(key_mgmt NONE)。已满且为新 ssid → DG_ERR_BUSY */
 int wifi_service_join(const char *ssid, const char *psk);
 
-/** 删除已存网络(存储移除 → 重推 supplicant) */
+/** 删除已存网络(存储移除 → 重推 supplicant);ssid 不在列表 → DG_ERR_NOT_FOUND */
 int wifi_service_remove(const char *ssid);
 
 /** 当前关联状态(JSON:{"state","ssid"(可空)};UI 用平铺版 status_get) */

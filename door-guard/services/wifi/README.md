@@ -15,17 +15,29 @@ net_set 页/web 选 **wifi 族**后,凭据与连接管理都在这里。
 - 增/删都改存储 → 即时重推 supplicant(删除语义由"重推=无它"保证,conf 落盘
   机制不参与——拍板记录:用户点名应用侧存储)
 - **psk 永不出服务**:`store_json`/`store_item` 只给 ssid;web 响应里没有 psk
+- **候选网络回退**:join 后 `select_network` 目标网络,随后 `enable_network all`
+  ——select 会 disable 其余网络块,不回退的话目标不可用即永久断网(2026-12-11
+  板测:join 不存在 AP 后 60s 不回连,串口手工 enable 才救回)
 
 ## wpa_cli 交互
 
 `run_wpa_cli`:**fork+execvp 参数数组直 exec,不经 shell**——SSID/PSK 作为
 argv 逐项传入,内核 exec 语义天然无注入面(单引号转义都不需要)。绝对路径
 `/usr/sbin/wpa_cli`,控制口由 `/etc/wpa_supplicant.conf` 的 `ctrl_interface`
-提供(板上实测在)。
+提供(板上实测在)。单次调用 **5s 硬超时+SIGKILL**——supplicant 忙时 wpa_cli
+会卡住,不设上限会拖死调用方(板上实证)。
+
+## 并发模型
+
+启动期建一个**常驻 worker + 请求队列**(`WIFI_Q_MAX`),scan/join/remove 一律
+入队串行执行;公共入口立即返回(HTTP 202)。**运行时严禁 pthread_create**——
+板上实测运行时建线程崩在 libc(栈 `handle_wifi_join → pthread_create →
+SIGSEGV`),启动期建线程不受影响。存储读写与 wpa_cli 慢调用分离:锁内只做
+快照,避免堵住 netcore loop(详见 `wifi_service.c` push_store 注释)。
 
 ## 扫描
 
-异步 worker(一次一个):`scan` → `scan_results` 行解析(表头跳过/制表符切
+异步(常驻 worker 队列,一次一个):`scan` → `scan_results` 行解析(表头跳过/制表符切
 列/同名去重保最强/隐藏网络跳过 v1/加密标志 PSK·EAP·WEP)→ 条目数组单源 →
 `EV_WIFI_SCAN_DONE{ok,count}` 发布。结果经 `scan_json`(web 用)或
 `scan_count/scan_item`(设备端 UI 用,免 cJSON)取。
@@ -38,8 +50,8 @@ void wifi_service_stop(void);
 int  wifi_service_scan(void);             // 异步;忙时 DG_ERR_BUSY
 int  wifi_service_scan_json/item/count(); // 结果读取(web=JSON/UI=平铺)
 int  wifi_service_store_json/item/count();// 已存列表(psk 不出)
-int  wifi_service_join(ssid, psk);        // upsert 存储→重推→立即选网;满 8 条 DG_ERR_BUSY
-int  wifi_service_remove(ssid);           // 存储移除→重推
+int  wifi_service_join(ssid, psk);        // upsert→重推→立即选网;满 8 条 DG_ERR_BUSY(入队前预检)
+int  wifi_service_remove(ssid);           // 存储移除→重推;不存在 DG_ERR_NOT_FOUND(入队前预检)
 int  wifi_service_status_json/get();      // wpa_state + 当前 ssid
 ```
 

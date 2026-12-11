@@ -320,6 +320,7 @@ static void t_net_gate(void)
     atomic_store(&s_br_pub_cnt, 0);
     pub_net(false);
     DG_CHECK(wait_connected(false));          /* 断网挂起 */
+    br_pump(200);      /* offline 在 loop 线程直发,等 flush 到 broker 再查 */
     const br_pub_t *st = br_find("dgtest/status");
     DG_CHECK(st != NULL && strcmp(st->payload, "{\"state\":\"offline\"}") == 0);
 

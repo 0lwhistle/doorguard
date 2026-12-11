@@ -24,7 +24,7 @@
 | DPHY | `csi2-dphy3` 与 cam2 的 IMX415 配对 |
 | 屏 | F050008M01 已点亮,DTS 已 include 屏 dtsi(PWM 背光 + 触摸 I2C) |
 | 触摸 | **IC 随屏组装不同**:当前屏 FocalTech `fts_ts`(I2C0-0038→event1,Type-B MT);早期屏为 GT9xx@0x5D。DTS 两驱动共存自动适配;应用经 touch_evdev 自动探测(2026-09-18 实测) |
-| WiFi/BT | SWT6621S(SDIO);**驱动编译失败(已知问题,见 §8),当前联网用以太网** |
+| WiFi/BT | SWT6621S(SDIO);**2026-12-11 起自建 buildroot v4-wifi 固件现役,WiFi 可用且为出厂主连路**(wlan0 静态 192.168.2.50,见 §3);eth0/eth1 并存 |
 | 以太网 | GMAC 内核原生,正常 |
 | 串口调试 | **1500000 8N1**(不是 115200) |
 | NPU | `librknnrt.so` 在板 `/usr/lib`(6.6M);实测运行时 `api=2.0.0b0 drv=0.9.8`;6 TOPS 是 **int8** 口径,FP16 图会显著更慢(实测同一检测器 int8 320 输入 6.7ms vs F16 640 输入 178ms) |
@@ -293,6 +293,14 @@ RK_UPDATE=y ./build.sh firmware # 打包 update.img
   后 `dhcpcd -n` 重新纳管 wlan0,dhcpcd 会按 /etc/dhcpcd.conf 的 wlan0 static 块把
   地址重新钉回 192.168.2.50(reason=STATIC)——UI 显示 DHCP 模式但实际地址被固件
   配置钉死;想要真 DHCP 须先移除 dhcpcd.conf 的静态块,想要静态则现状自洽
+- **WiFi 配网凭据**:`/userdata/doorguard/wifi_networks.json`(600,上限 8 条,
+  `[{"ssid","psk"}]`)是**唯一事实源**;`/etc/wpa_supplicant.conf` 出厂块仅 app
+  起来前兜底,应用启动后全量推送取代之。重刷 rootfs 即失(与 WiFi conf/模型同批);
+  首跑(文件不存在)会先从 supplicant 导入现网,不会清空断网
+- **WiFi 管理入口**:web `GET /api/wifi`+scan/join/DELETE,设备端 page_wifi;
+  join/remove/scan 均异步入队(202),结果回 GET 拉。join 目标连不上会自动回退
+  已存网络(select 后 `enable_network all`);排障时 `wpa_cli -i wlan0 status`
+  与存储文件对看,psk 永不出 API
 
 ### 7.3 板上 UI 走查环境(2026-09-28 实测定版)
 
@@ -389,7 +397,7 @@ RK_UPDATE=y ./build.sh firmware # 打包 update.img
 
 | 问题 | 状态 | 计划 |
 |---|---|---|
-| SWT6621S WiFi 驱动编译失败(`skw_platform_data.h` 未拷入内核) | 未修 | 厂家脚本加"先拷头文件"步骤,分支补丁;下一版固件恢复 WiFi |
+| ~~SWT6621S WiFi 驱动编译失败(`skw_platform_data.h` 未拷入内核)~~ **已解决(2026-12-11)**:自建 buildroot `v4-wifi` 驱动编译通过并现役,WiFi 配网管理已上板 | 已闭环 | — |
 | recovery 镜像未构建(独立 buildroot 全量,耗时 1h+) | 延后 | 空闲时段补;不阻塞功能 |
 | LVGL demo 自启占用屏幕(/etc/init.d/S00-lv_demo) | **已禁用**(板上运行 door-guard 前提;mv 为 disabled-S00-lv_demo) | B10 固件收编为 door-guard 自启 |
 | ISP 节点定位 / rkaiq 3A 起流 | ✅ 完成(B6,§5) | — |

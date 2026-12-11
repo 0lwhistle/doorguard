@@ -1,6 +1,7 @@
 # 网络功能规格(web 上位机 / OTA / NTP / mDNS)
 
-> 前提:WiFi 暂不可用(见 DEV_HANDBOOK §8),一切以 eth0/eth1 有线为准;wlan0 接口预留。
+> 前提:2026-12-11 起板端现役 v4-wifi 固件,WiFi 已可用且是出厂主连路(wlan0 静态
+> 192.168.2.50);eth0/eth1 并存,主口跟随默认路由(§4)。WiFi 配网管理见 §6。
 
 ## 1. web 上位机(HTTP + WebSocket)
 
@@ -37,7 +38,7 @@
   | POST | `/api/ota/upload` | token | 流式收包 + sha256 校验(§2) |
   | POST | `/api/users/face_clear` | token | 清除已录人脸(保留用户),受理制(经 enroll 服务,异步) |
   | POST | `/api/users/face_set` | token | **人脸录入/重录(2026-10-04)**:原始 JPEG 走 body(`Content-Type: image/jpeg`,服务端硬顶 512KB、SOI 前置校验),uid 走 query。受理制:`202 {seq}` → vision worker 异步提取(检测→质量闸→对齐→ArcFace,与拍摄流同口径;解压炸弹防线=先探尺寸选缩放倍率再分配缓冲)→ 查重落库(置位+头像)→ 结果经 WS `enroll` 消息(seq 配对)。前端负责降采样(canvas 重编码,最长边 ≤1024,顺带抹 EXIF);错误码 FACE_NONE/MULTI/QUALITY 对应"未检测到/多张/质量不合格" |
-  | GET | `/api/ws` | `?token=` | WebSocket 推送五类 JSON 消息:`auth`(验证事件)/ `enroll`(录入回执,kind/seq/ok/err/msg,2026-10-04 起)/ `ntp`(校时结果)/ `net`(地址变化,web 轮询与 5s 监视触发)/ `uptime`(运行时长,5s 周期,概览实时显示);另有一路**二进制 JPEG 帧**(监控推流,须客户端上行 `video_on` 订阅,见下方专条)与订阅回执 `video` |
+  | GET | `/api/ws` | `?token=` | WebSocket 推送六类 JSON 消息:`auth`(验证事件)/ `enroll`(录入回执,kind/seq/ok/err/msg,2026-10-04 起)/ `ntp`(校时结果)/ `net`(地址变化,web 轮询与 5s 监视触发)/ `uptime`(运行时长,5s 周期,概览实时显示)/ `wifi_scan`(WiFi 扫描完成轻通知 {ok,count},结果回 GET /api/wifi 拉);另有一路**二进制 JPEG 帧**(监控推流,须客户端上行 `video_on` 订阅,见下方专条)与订阅回执 `video` |
 
 - **实时门禁状态**:WebSocket 推送每次验证事件(时间/ID/姓名/方式/结果,与 access_logs 字段一致)、
   NTP 结果、网络地址变化、运行时长(5s)。总线回调入队 + netcore_post,由 loop 线程排空并逐连接
@@ -226,4 +227,26 @@ chrony 是持续 slew,SNTP 是一次步进,门禁场景接受步进(时间回拨
   tag 或纯 x.y.z**,git describe 的 -N-gxxx 增量不参与比较
 - 测试:`tests/test_ota_update.c`(传输注入零网络依赖)+ `test_alarm.c`
   (远程报警上报,`<p>/event/alarm`,触发源待接入但出口已收口)
+
+## 6. WiFi 配网管理(2026-12-12,services/wifi)
+
+- **凭据存储=唯一事实源**:`/userdata/doorguard/wifi_networks.json`(600,
+  上限 8 条,`[{"ssid","psk"}]`)。应用启动把存储全量推给 supplicant(先
+  remove_network 清运行态块再加);`/etc/wpa_supplicant.conf` 的出厂块只是
+  app 起来前的兜底,推送后即被取代。**首次运行**(存储文件不存在)先导入
+  supplicant 现网再推送,避免升级后清空当场断网
+- **wpa_cli 交互**:fork+execvp 参数数组直 exec,不经 shell(SSID/PSK 天然
+  免注入);单次 5s 硬超时+SIGKILL(supplicant 忙时 wpa_cli 会卡);set_network
+  的 ssid/psk 必须 `quote_wpa` 双引号包裹(裸串被当 HEX)
+- **并发**:启动期建一个常驻 worker + 请求队列,scan/join/remove 全部入队
+  (HTTP 立即 202);**严禁运行时 pthread_create**(板上实测崩在 libc)。
+  存储读写只做快照,wpa_cli 慢调用在锁外,避免堵住 netcore loop
+- **选网**:join 后 `select_network` 立即连目标;select 会 disable 其余网络块,
+  故随后 `enable_network all` 留回退(否则目标 AP 连不上即永久断网,
+  2026-12-11 板测+串口救援实证)
+- **API 契约**:join 已存满 8 条 → 400;删除不存在的 ssid → 404;两者均在
+  入队前同步预检,不靠 worker 事后判定。psk 永不出现在任何 API 响应
+- 事件:`EV_WIFI_SCAN_DONE`(NET 0x000D,只通知 {ok,count},结果经
+  wifi_service_scan_json/item 取);UI_EVT_WIFI_SCAN
+- 测试:`tests/test_wifi.c`(扫描解析/引号/转义纯逻辑);wpa_cli 真链路属板上验收
 
