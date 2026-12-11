@@ -2,7 +2,7 @@
  * page_net_set.c — 网络配置设置页(接入方式 + IP/掩码/网关)
  *
  * 交互:行点击弹屏幕键盘编辑(预填当前期望值),右上「应用」经总线发给
- * 网络族落地(net_cfg 持久化 + 后台应用);应用是异步的,按钮置「应用中...」,
+ * 网络族落地(net_cfg 持久化 + 后台应用);应用是异步的,按钮置「应用中」,
  * 结果回执弹窗。
  *
  * 注意:本环境可能没有 DHCP 服务器(纯静态网线直连),切回 DHCP 会拿不到
@@ -31,6 +31,7 @@ static char s_ip[16], s_mask[16], s_gw[16];
 static bool s_busy;                            /* 应用进行中 */
 
 static lv_obj_t *s_val_mode, *s_val_if, *s_val_ip, *s_val_mask, *s_val_gw;
+static lv_obj_t *s_row_wifi;                   /* WiFi 设置入口行(按族显隐) */
 static lv_obj_t *s_btn_apply;
 
 /* ---- 点分地址校验(UI 侧初检;最终以 net_cfg_validate 为准)----
@@ -156,6 +157,14 @@ static void refresh_rows(void)
                                               : _("自动获取"));
     lv_label_set_text(s_val_gw, s_is_static ? (s_gw[0] ? s_gw : _("无"))
                                             : _("自动获取"));
+    /* WiFi 设置入口只在 WiFi/自动族出现(2026-12-12 用户要求):选了有线
+     * 网口还摆着 WiFi 管理入口,语义上自相矛盾。跟随网卡选择即时显隐。 */
+    if (s_row_wifi) {
+        if (strcmp(s_net_if, "eth") == 0)
+            lv_obj_add_flag(s_row_wifi, LV_OBJ_FLAG_HIDDEN);
+        else
+            lv_obj_clear_flag(s_row_wifi, LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 /* ---- 网卡选择行(2026-12-12):显式指定配置目标,从源头避免选口歧义 ---- */
@@ -290,7 +299,7 @@ static bool apply_cfg(void)
     bridge_net_cfg_set(s_net_if, s_is_static, s_ip, s_mask, s_gw); /* C4:出站统一经桥 */
     s_busy = true;
     if (s_btn_apply) {
-        dg_btn_set_label(s_btn_apply, _("应用中..."));
+        dg_btn_set_label(s_btn_apply, _("应用中"));
         lv_obj_add_state(s_btn_apply, LV_STATE_DISABLED);
     }
     return true;
@@ -301,7 +310,7 @@ static void on_apply(lv_event_t *e)
     (void)e;
     if (!apply_cfg())
         return;
-    dg_popup_success(_("正在应用..."), 1000, NULL, NULL);
+    dg_popup_success(_("正在应用"), 1000, NULL, NULL);
 }
 
 void page_net_set_on_result(bool ok, int err, const char *ip)
@@ -389,8 +398,8 @@ void page_net_set_create(lv_obj_t *parent)
     lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 4 * 108);
     lv_obj_add_event_cb(r, on_gw, LV_EVENT_CLICKED, NULL);
 
-    /* WiFi 设置入口(net_if=wifi 时在「网卡选择」行点按也可达;此行常驻) */
-    r = row_create(parent, _("WiFi 设置"), NULL);
+    /* WiFi 设置入口:仅 WiFi/自动族显示(有线族隐藏,见 refresh_rows) */
+    s_row_wifi = r = row_create(parent, _("WiFi 设置"), NULL);
     lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 5 * 108);
     lv_obj_add_event_cb(r, on_wifi_entry, LV_EVENT_CLICKED, NULL);
 
@@ -414,6 +423,7 @@ void page_net_set_create(lv_obj_t *parent)
 void page_net_set_destroy(void)
 {
     s_val_mode = s_val_if = s_val_ip = s_val_mask = s_val_gw = NULL;
+    s_row_wifi = NULL;
     s_btn_apply = NULL;
     s_busy = false;
     DG_LOGI("[NETSET]", "page destroy");

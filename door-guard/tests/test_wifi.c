@@ -102,10 +102,28 @@ static void t_unescape(void)
     DG_CHECK(strstr(out, "tail") != NULL);
 }
 
+/* ---- status_is_scanning:扫描完成等待的判定核心(2026-12-12 扫描不生效) ---- */
+
+static void t_status_scanning(void)
+{
+    printf("[W4] status 扫描态判定(SCANNING 才等;COMPLETED/缺失/近似值不等)\n");
+
+    DG_CHECK(status_is_scanning("wpa_state=SCANNING\nbssid=aa:bb:cc:dd:ee:ff\n"));
+    DG_CHECK(status_is_scanning("ssid=x\nwpa_state=SCANNING"));
+    DG_CHECK(status_is_scanning("wpa_state=SCANNING\r\n"));
+    DG_CHECK(!status_is_scanning("wpa_state=COMPLETED\n"));
+    DG_CHECK(!status_is_scanning("wpa_state=DISCONNECTED\n"));
+    DG_CHECK(!status_is_scanning("ssid=HOME\n"));
+    DG_CHECK(!status_is_scanning("wpa_state=SCANNINGX\n"));   /* 前缀近似不算 */
+    DG_CHECK(!status_is_scanning(NULL));
+    DG_CHECK(!status_is_scanning(""));
+}
+
 int main(void)
 {
     t_scan_parse();
     t_quote();
     t_unescape();
+    t_status_scanning();
     DG_TEST_EXIT();
 }

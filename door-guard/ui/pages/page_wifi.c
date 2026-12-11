@@ -92,8 +92,10 @@ static void rebuild_scan_list(void)
         lv_obj_t *row = dg_btn_create_light(s_scan_list, NULL, it.ssid);
         lv_obj_set_size(row, DG_SCREEN_W - 2 * DG_PAD - 24, 88);
         lv_obj_t *tag = lv_label_create(row);
+        /* 文字标记代替图标:锁形/眼睛符号会被当成「表情符号」,且字体
+         * 覆盖不稳定;加密/开放两个字直接可读 */
         lv_label_set_text_fmt(tag, "%s %s",
-                              it.locked ? LV_SYMBOL_EYE_CLOSE : _("开放网络"),
+                              it.locked ? _("加密") : _("开放网络"),
                               it.signal);
         lv_obj_set_style_text_color(tag, DG_COL_TEXT(), 0);
         lv_obj_align(tag, LV_ALIGN_RIGHT_MID, -12, 0);
@@ -153,9 +155,16 @@ static void rebuild_store_list(void)
 static void on_scan(lv_event_t *e)
 {
     (void)e;
+    int rc = wifi_service_scan();
+    if (rc != DG_OK) {
+        /* 已在队列/服务未就绪:别把按钮永久停在「扫描中」 */
+        if (s_btn_scan)
+            dg_btn_set_label(s_btn_scan, _("扫描"));
+        dg_popup_fail(_("扫描失败,请重试"), 1500, NULL, NULL);
+        return;
+    }
     if (s_btn_scan)
-        dg_btn_set_label(s_btn_scan, _("扫描中..."));
-    wifi_service_scan();
+        dg_btn_set_label(s_btn_scan, _("扫描中"));
 }
 
 static void add_ssid_confirm(void *ud, const char *text)
@@ -190,6 +199,7 @@ void page_wifi_on_scan_done(bool ok)
     if (!ok)
         dg_popup_fail(_("扫描失败,请重试"), 1800, NULL, NULL);
     rebuild_scan_list();
+    rebuild_store_list();                /* join/remove 后已存列表可能已变 */
     refresh_status();
 }
 
@@ -241,10 +251,18 @@ void page_wifi_create(lv_obj_t *parent)
     lv_obj_set_style_pad_all(s_scan_list, 4, 0);
 
     lv_obj_t *h2 = lv_label_create(parent);
-    lv_label_set_text(h2, _("已存网络(点按删除)"));
+    lv_label_set_text(h2, _("已存网络"));
     lv_obj_set_style_text_font(h2, DG_FONT_SUB, 0);
     lv_obj_set_style_text_color(h2, DG_COL_TEXT(), 0);
     lv_obj_align(h2, LV_ALIGN_TOP_LEFT, DG_PAD, 648);
+
+    /* 操作提示单独成行,不塞进标题括号里 */
+    lv_obj_t *h2_hint = lv_label_create(parent);
+    lv_label_set_text(h2_hint, _("点按条目删除"));
+    lv_obj_set_style_text_font(h2_hint, DG_FONT_SUB, 0);
+    lv_obj_set_style_text_color(h2_hint, DG_COL_TEXT(), 0);
+    lv_obj_set_style_text_opa(h2_hint, DG_OPA_TEXT_DIM, 0);
+    lv_obj_align(h2_hint, LV_ALIGN_TOP_RIGHT, -DG_PAD, 648);
 
     s_store_list = lv_obj_create(parent);
     lv_obj_set_size(s_store_list, DG_SCREEN_W - 2 * DG_PAD - 8, 260);

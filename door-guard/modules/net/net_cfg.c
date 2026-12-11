@@ -129,30 +129,62 @@ int net_cfg_dup_scan(const char (*names)[16], const char (*ips)[16],
     return DG_ERR_NOT_FOUND;
 }
 
-/* 多口互斥(L3 级,2026-12-12 拍板):net_if=eth → 压下 wifi 侧(wpa_cli
- * disconnect 断关联保活 supplicant + dhcpcd -x 撤管理 + flush 撤地址,并把
- * eth 口确保 UP——可能刚从 wifi 模式 down 过来);net_if=wifi → ip link set
- * eth0/eth1 down(载波事件不再发生,dhcpcd 不会再拉起);auto → 不干预。
- * 应用时与开机装配时都执行;目标族不在位**不拒绝**(拍板:允许+强提示),
- * 由 UI/web 提示层负责警告,这里只留日志。system 拼串的命令字面量全部
- * 常量,无注入面 */
+/* 多口互斥命令计划(纯函数,判定表在 test_net_info N8)。wifi 分支的
+ * enable_network all + reconnect 是 2026-12-12 修复的重点:eth 分支会
+ * `wpa_cli disconnect`,supplicant 此后停在 DISCONNECTED;只把 wlan0 up
+ * 回来不会自己重连,用户看到「切回无线后已存 WiFi 不自动连接」。 */
+int net_cfg_exclusive_plan(const char *family, char *out, size_t cap)
+{
+    if (!out || cap == 0)
+        return DG_ERR_PARAM;
+    out[0] = '\0';
+    if (!family || !family[0] || strcmp(family, "auto") == 0)
+        return DG_OK;                        /* auto 不干预 */
+    const char *plan;
+    if (strcmp(family, "eth") == 0) {
+        plan = "wpa_cli -i wlan0 disconnect >/dev/null 2>&1; "
+               "dhcpcd -x wlan0 >/dev/null 2>&1; "
+               "ip addr flush dev wlan0 >/dev/null 2>&1; "
+               "ip link set eth0 up >/dev/null 2>&1; "
+               "ip link set eth1 up >/dev/null 2>&1";
+    } else if (strcmp(family, "wifi") == 0) {
+        plan = "ip link set eth0 down >/dev/null 2>&1; "
+               "ip link set eth1 down >/dev/null 2>&1; "
+               "ip link set wlan0 up >/dev/null 2>&1; "
+               "wpa_cli -i wlan0 enable_network all >/dev/null 2>&1; "
+               "wpa_cli -i wlan0 reconnect >/dev/null 2>&1";
+    } else {
+        return DG_ERR_PARAM;                 /* 未知族:不猜、不下命令 */
+    }
+    int n = snprintf(out, cap, "%s", plan);
+    if (n < 0 || (size_t)n >= cap) {
+        out[0] = '\0';
+        return DG_ERR_PARAM;                 /* 截断即失败,绝不执行半条命令 */
+    }
+    return DG_OK;
+}
+
+/* 多口互斥(L3 级,2026-12-12 拍板):eth → 压下 wifi 侧(wpa_cli
+ * disconnect + dhcpcd -x + flush,并把 eth 确保 UP);wifi → 压下 eth0/eth1
+ * 并重新关联已存网络;auto → 不干预。应用时与开机装配时都执行;目标族
+ * 不在位**不拒绝**(拍板:允许+强提示),由 UI/web 提示层负责警告。
+ * 命令字面量全部常量,无注入面 */
 static void enforce_exclusive(const char *family)
 {
-    if (!family[0] || strcmp(family, "auto") == 0)
+    char cmd[512];
+    int rc = net_cfg_exclusive_plan(family, cmd, sizeof(cmd));
+    if (rc != DG_OK) {
+        DG_LOGW(TAG, "互斥计划生成失败(族=%s, rc=%d),跳过",
+                family ? family : "", rc);
         return;
-    if (strcmp(family, "eth") == 0) {
-        system("wpa_cli -i wlan0 disconnect >/dev/null 2>&1");
-        system("dhcpcd -x wlan0 >/dev/null 2>&1");
-        system("ip addr flush dev wlan0 >/dev/null 2>&1");
-        system("ip link set eth0 up >/dev/null 2>&1");
-        system("ip link set eth1 up >/dev/null 2>&1");
-        DG_LOGI(TAG, "互斥:有线模式,wifi 侧已断开");
-    } else if (strcmp(family, "wifi") == 0) {
-        system("ip link set eth0 down >/dev/null 2>&1");
-        system("ip link set eth1 down >/dev/null 2>&1");
-        system("ip link set wlan0 up >/dev/null 2>&1");
-        DG_LOGI(TAG, "互斥:wifi 模式,有线口已 down");
     }
+    if (!cmd[0])
+        return;                              /* auto/空:不干预 */
+    system(cmd);
+    if (strcmp(family, "eth") == 0)
+        DG_LOGI(TAG, "互斥:有线模式,wifi 侧已断开");
+    else if (strcmp(family, "wifi") == 0)
+        DG_LOGI(TAG, "互斥:wifi 模式,有线口已 down,已请求重连已存网络");
 }
 
 /* 应用目标接口:网卡族过滤(net_cfg_if_matches,2026-12-12)→ rank_pick 三级

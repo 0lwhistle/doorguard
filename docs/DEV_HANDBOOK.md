@@ -222,6 +222,7 @@ RK_UPDATE=y ./build.sh firmware # 打包 update.img
 
 - **代码流转只经 git(2026-11-18 勘误,现行)**:Windows 克隆(`Desktop\doorguard\doorguard`)改码 → commit+push **origin**(`git@github.com:0lwhistle/doorguard.git`,master)→ WSL `/home/olwhistle/doorguard` pull → `dg-build`+`dg-deploy` 推板;push 被拒不带 merge 时 `git pull --rebase`;收尾两端 `git rev-parse HEAD` 对账。**VM 仅承担 SDK 全量固件编译(§6),不再是应用主编译机**——旧「WSL 写码→push→VM pull 编译」提法作废
 - **全局剧本路由(2026-11-18)**:命中 work-playbooks 剧本卡(PB1 开发/PB2 调试/PB5 发布部署/PB7 服务器运维)时,领域规范以本手册+door-guard-dev 技能为唯一权威源:OTA 发版=§7.4(PB5 通用验收仅作补充),Windows 备用推板=§7.1,板访问=§4
+- **独立验收(强制,2026-12-12 用户拍板)**:实现者不得自证通过;每轮验收/测试/走查由**未参与实现的新子智能体**执行——独立重跑构建/全量测试、构造边界反例、检查测试是否放水,输出 PASS/FAIL + 可重跑命令与真实输出,只读不改代码(细则=door-guard-dev 技能 §2)。交付的验收勾选必须引用该验收者的结论与证据
 - **文档权威层纪律(doc-authority,2026-11-18)**:改对外契约(配置键/事件/端点/路径/删模块)动手前 `doc-authority.sh scan <旧符号>` → 销账 → 收尾 `verify` exit=0 + `log` 记账(协议正文见 `~/.agents/skills/doc-authority/`;项目配置=仓库 `.agents/skills/door-guard-dev/references/AUTHORITY.md`);全量 P-A 审计节奏≈每 20 commit 或两周一次
 - **web 前端构建流转**:前端(`services/web/frontend/`)只能在 WSL 权威克隆构建(npm 无网须先 `npm ci`;node 须 nvm24 显式 source):Windows 提交源码 → WSL pull 构建 → WSL commit 产物;禁止 Windows 侧 npm install
 - ⚠️ **Gitea 已停更(2026-09-18 历史重写)**:为上 GitHub,固件/工具链大 blob 已从历史剥离,

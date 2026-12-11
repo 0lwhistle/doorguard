@@ -239,8 +239,8 @@ defineExpose({ markTouched, form, canApply })
         </label>
       </div>
 
-      <!-- WiFi 管理(选 WiFi 时展开):状态/已存(可删)/扫描结果(点按加入) -->
-      <div v-if="form.net_if === 'wifi'" class="wifi">
+      <!-- WiFi 管理(选 WiFi/自动时展开):状态/已存(可删)/扫描结果(点按加入) -->
+      <div v-if="form.net_if !== 'eth'" class="wifi">
         <div class="wrow">
           <span class="k">当前</span>
           <span class="mono">{{ wifi.status?.ssid || '未连接' }}</span>
@@ -253,7 +253,7 @@ defineExpose({ markTouched, form, canApply })
           <span class="k">已存({{ wifi.networks.length }}/8):</span>
           <span v-for="n in wifi.networks" :key="n.ssid" class="chip">
             {{ n.ssid }}
-            <a class="del" @click.prevent="onRemove(n.ssid)">×</a>
+            <a class="del" @click.prevent="onRemove(n.ssid)">删除</a>
           </span>
           <span v-if="!wifi.networks.length" class="k">无</span>
         </div>
@@ -267,9 +267,9 @@ defineExpose({ markTouched, form, canApply })
           <button v-for="(s, i) in wifi.scan" :key="s.ssid + i" class="sitem"
             :class="{ saved: isSaved(s.ssid) }" @click="pickScan(s)">
             <span class="mono">{{ s.ssid }}</span>
-            <span class="sig">{{ s.locked ? '🔒' : '开放' }} {{ s.signal }} dBm</span>
+            <span class="sig">{{ s.locked ? '加密' : '开放' }} {{ s.signal }} dBm</span>
           </button>
-          <p v-if="!wifi.scan.length" class="muted small">暂无扫描结果,点「扫描」</p>
+          <p v-if="!wifi.scan.length" class="muted small">暂无扫描结果,请点扫描</p>
         </div>
       </div>
 

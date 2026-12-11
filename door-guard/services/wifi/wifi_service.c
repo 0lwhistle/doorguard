@@ -500,10 +500,44 @@ static void parse_scan_results(char *raw)
     }
 }
 
+/* wpa_cli status 原始输出是否仍处于扫描中(纯函数,test_wifi W4) */
+static bool status_is_scanning(const char *raw)
+{
+    const char *p = raw ? strstr(raw, "wpa_state=") : NULL;
+    if (!p || strncmp(p + 10, "SCANNING", 8) != 0)
+        return false;
+    char tail = p[18];
+    return tail == '\0' || tail == '\n' || tail == '\r';   /* 防 SCANNINGX */
+}
+
+/* SCAN 命令只表示"已排队",扫描在 supplicant 内部异步跑;立刻读
+ * scan_results 拿到的是上一轮结果(甚至空),用户会以为"重新扫描没生效"。
+ * 这里等状态离开 SCANNING 再取结果:先最多 1s 等它进入 SCANNING(短扫
+ * 可能已直接结束),进入后最多再等 5s。返回 false = 超时(仍取结果,
+ * 但事件标 ok=false,让 UI 明确提示而不是展示旧列表)。 */
+static bool wait_scan_finish(void)
+{
+    bool saw_scanning = false;
+    for (int i = 0; i < 30; i++) {       /* 30 × 200ms = 6s 上限 */
+        char st[CMD_OUT_MAX];
+        if (run_wpa_cli((char *[]){"status", NULL}, st, sizeof(st)) != DG_OK)
+            return false;
+        if (status_is_scanning(st)) {
+            saw_scanning = true;
+        } else if (saw_scanning || i >= 4) {
+            return true;                 /* 扫描已结束(或 1s 内没开扫) */
+        }
+        usleep(200 * 1000);
+    }
+    return false;
+}
+
 static void do_scan(void)
 {
     char raw[SCAN_OUT_MAX];
     bool ok = run_wpa_cli((char *[]){"scan", NULL}, raw, sizeof(raw)) == DG_OK;
+    if (ok)
+        ok = wait_scan_finish();
     if (ok)
         ok = run_wpa_cli((char *[]){"scan_results", NULL}, raw,
                          sizeof(raw)) == DG_OK;

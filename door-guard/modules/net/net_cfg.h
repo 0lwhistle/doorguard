@@ -59,6 +59,18 @@ int net_cfg_rank_pick(const char (*names)[16], const unsigned *flags,
 bool net_cfg_if_matches(const char *name, const char *family);
 
 /**
+ * 网卡族互斥命令计划(纯函数,宿主可测;enforce_exclusive 的判定核心):
+ *   auto/空 → 空计划;
+ *   eth     → 断开并释放 wlan0(WiFi 侧让位);
+ *   wifi    → 压下 eth0/eth1 并**重新关联已存网络**——eth 模式的
+ *             `wpa_cli disconnect` 会让 supplicant 停在 DISCONNECTED,
+ *             切回 WiFi 只 up 接口不会自动连回(2026-12-12 用户实报:
+ *             有线→无线后已存 WiFi 不再自动连接)。
+ * 计划写入 out(cap 足量);family 非法 → DG_ERR_PARAM,out 置空串。
+ */
+int net_cfg_exclusive_plan(const char *family, char *out, size_t cap);
+
+/**
  * 重复地址占用判定(纯函数,宿主可测;静态应用的多口同网段防护核心):
  * 在 names/ips 同序候选中找"持有 ip 且接口名 != target_if"的占用者。
  * ips[i] 为各接口当前 IPv4 点分(空串条目跳过)。

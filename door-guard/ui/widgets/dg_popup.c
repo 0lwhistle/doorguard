@@ -573,3 +573,43 @@ void dg_popup_choice_ex(const char *title, const char *const *options, int cnt,
                         s_choice.on_cancel);
     DG_LOGI("[POPUP]", "choice: %s (%d 项, red=%#x)", title, cnt, red_mask);
 }
+
+/* ---- 详情确认弹窗(标题 + 正文 + 确定;2026-12-12) ----
+ * 长说明文字单独占正文行换行显示,不塞进按钮/标题:按钮宽度有限,塞进去
+ * 要么挤出屏幕,要么被迫缩字号。 */
+typedef struct {
+    void (*on_ok)(void *);
+    void *ud;
+} detail_ctx_t;
+static detail_ctx_t s_detail;
+
+static void detail_ok_click(lv_event_t *e)
+{
+    (void)e;
+    void (*cb)(void *) = s_detail.on_ok;
+    void *ud = s_detail.ud;
+    dg_popup_close();
+    if (cb)
+        cb(ud);
+}
+
+void dg_popup_detail(const char *title, const char *body, bool danger,
+                     void (*on_ok)(void *), void *ud)
+{
+    if (!title)
+        return;
+    lv_obj_t *card = base_create(danger ? DG_COL_ERR() : DG_COLOR_PRIM());
+    msg_create(card, title);
+    if (body && body[0]) {
+        lv_obj_t *b = msg_create(card, body);
+        lv_obj_set_style_text_font(b, DG_FONT_SUB, 0);
+        lv_obj_set_style_text_opa(b, DG_OPA_TEXT_DIM, 0);
+    }
+    s_detail.on_ok = on_ok;
+    s_detail.ud = ud;
+    lv_obj_t *ok = danger ? dg_btn_create_danger(card, LV_SYMBOL_OK, _("确定"))
+                          : dg_btn_create(card, LV_SYMBOL_OK, _("确定"));
+    lv_obj_set_size(ok, 240, 80);
+    lv_obj_add_event_cb(ok, detail_ok_click, LV_EVENT_CLICKED, NULL);
+    DG_LOGI("[POPUP]", "detail: %s", title);
+}

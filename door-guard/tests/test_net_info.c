@@ -218,6 +218,47 @@ static void t_if_matches(void)
     DG_CHECK(!net_cfg_if_matches("eth0", "garbage"));   /* 未知族过滤到空 */
 }
 
+/* ---- net_cfg_exclusive_plan:网卡族互斥命令计划(2026-12-12 切换回归) ---- */
+
+static void t_exclusive_plan(void)
+{
+    printf("[N8] 互斥计划(auto 空/eth 断 wifi/wifi 必 reconnect)\n");
+    char out[512];
+
+    /* auto/NULL/空:不干预 */
+    DG_CHECK(net_cfg_exclusive_plan("auto", out, sizeof(out)) == DG_OK);
+    DG_CHECK(out[0] == '\0');
+    DG_CHECK(net_cfg_exclusive_plan("", out, sizeof(out)) == DG_OK);
+    DG_CHECK(out[0] == '\0');
+    DG_CHECK(net_cfg_exclusive_plan(NULL, out, sizeof(out)) == DG_OK);
+    DG_CHECK(out[0] == '\0');
+
+    /* eth:断开并释放 wlan0,确保 eth 口 up;不得出现 reconnect(那是 wifi 侧动作) */
+    DG_CHECK(net_cfg_exclusive_plan("eth", out, sizeof(out)) == DG_OK);
+    DG_CHECK(strstr(out, "wpa_cli -i wlan0 disconnect") != NULL);
+    DG_CHECK(strstr(out, "dhcpcd -x wlan0") != NULL);
+    DG_CHECK(strstr(out, "ip addr flush dev wlan0") != NULL);
+    DG_CHECK(strstr(out, "ip link set eth0 up") != NULL);
+    DG_CHECK(strstr(out, "reconnect") == NULL);
+
+    /* wifi:压下有线口、拉起 wlan0,并**重新关联已存网络**——
+     * 2026-12-12 用户实报「有线切回无线后已保存 WiFi 不自动连接」的回归点 */
+    DG_CHECK(net_cfg_exclusive_plan("wifi", out, sizeof(out)) == DG_OK);
+    DG_CHECK(strstr(out, "ip link set eth0 down") != NULL);
+    DG_CHECK(strstr(out, "ip link set eth1 down") != NULL);
+    DG_CHECK(strstr(out, "ip link set wlan0 up") != NULL);
+    DG_CHECK(strstr(out, "enable_network all") != NULL);
+    DG_CHECK(strstr(out, "wpa_cli -i wlan0 reconnect") != NULL);
+    DG_CHECK(strstr(out, "disconnect") == NULL);
+
+    /* 未知族:拒绝且不产出半条命令 */
+    DG_CHECK(net_cfg_exclusive_plan("bogus", out, sizeof(out)) == DG_ERR_PARAM);
+    DG_CHECK(out[0] == '\0');
+    /* 缓冲不足:拒绝并清空,绝不执行截断命令 */
+    DG_CHECK(net_cfg_exclusive_plan("wifi", out, 16) == DG_ERR_PARAM);
+    DG_CHECK(out[0] == '\0');
+}
+
 int main(void)
 {
     t_mask_plen();
@@ -227,5 +268,6 @@ int main(void)
     t_def_route();
     t_dup_scan();
     t_if_matches();
+    t_exclusive_plan();
     DG_TEST_EXIT();
 }

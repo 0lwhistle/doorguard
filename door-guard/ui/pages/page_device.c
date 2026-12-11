@@ -47,19 +47,13 @@ static void on_ntp(lv_event_t *e)
     /* 真触发一次校正(用配置里的 ntp_server),结果经 EV_NET_NTP_RESULT 回来;
      * 不再弹输入框——服务器地址属设备配置,不该让门禁面板上的人现填 */
     bridge_ntp_sync();               /* C4:出站统一经桥 */
-    dg_popup_success(_("NTP 校时中..."), 1000, NULL, NULL);
+    dg_popup_success(_("NTP 校时中"), 1000, NULL, NULL);
 }
 
 static void on_net(lv_event_t *e)
 {
     (void)e;
     navigator_push("net_set");          /* 设置入口:网卡族/模式/IP/掩码/网关 */
-}
-
-static void on_wifi_set(lv_event_t *e)
-{
-    (void)e;
-    navigator_push("wifi_set");         /* WiFi 设置:扫描/连接/已存管理 */
 }
 
 /* 人脸识别阈值(检测/识别/活体滑条,即改即存;2026-09-27 用户需求) */
@@ -235,17 +229,18 @@ void page_device_create(lv_obj_t *parent)
         { LV_SYMBOL_UP,       1,        on_ntp,          false },
         { LV_SYMBOL_SETTINGS, 2,        on_face_set,     false },
         { LV_SYMBOL_WIFI,     3,        on_net,          false },
-        { LV_SYMBOL_WIFI,     4,        on_wifi_set,     false },
-        { LV_SYMBOL_SETTINGS, 5,        on_web,          false },
-        { LV_SYMBOL_IMAGE,    6,        on_display_set,  false },
+        { LV_SYMBOL_SETTINGS, 4,        on_web,          false },
+        { LV_SYMBOL_IMAGE,    5,        on_display_set,  false },
         { LV_SYMBOL_EYE_OPEN, LB_NONE,  on_standby,      false },
         { LV_SYMBOL_SETTINGS, LB_NONE,  on_menu_timeout, false },
-        { LV_SYMBOL_LIST,     7,        on_about,        false },
-        { LV_SYMBOL_REFRESH,  8,        on_reboot,       true },
+        { LV_SYMBOL_LIST,     6,        on_about,        false },
+        { LV_SYMBOL_REFRESH,  7,        on_reboot,       true },
     };
+    /* 「WiFi 设置」已迁入网络配置页(2026-12-12 用户要求):它属于网络
+     * 配置域,放在设备管理里会在有线模式下语义矛盾 */
     const char *const LBT[] = {
         _("语言"), _("NTP 校时"), _("人脸识别"), _("网络配置"),
-        _("WiFi 设置"), _("Web 管理"), _("屏幕显示"), _("关于设备"), _("重启设备"),
+        _("Web 管理"), _("屏幕显示"), _("关于设备"), _("重启设备"),
     };
     lv_obj_t *dev_btns[sizeof(BTNS) / sizeof(BTNS[0])] = { 0 };
     for (size_t i = 0; i < sizeof(BTNS) / sizeof(BTNS[0]); i++) {
@@ -254,14 +249,15 @@ void page_device_create(lv_obj_t *parent)
                           ? dg_btn_create_danger(parent, BTNS[i].icon, label)
                           : dg_btn_create(parent, BTNS[i].icon, label);
         lv_obj_set_size(b, DG_SCREEN_W - 2 * DG_PAD, DG_BTN_H);
-        lv_obj_align(b, LV_ALIGN_TOP_MID, 0, 180 + (int32_t)i * (DG_BTN_H + DG_PAD));
+        /* 176 起步而非 180:10 行在 1280 高屏上的余量(96*10+16*9=1104) */
+        lv_obj_align(b, LV_ALIGN_TOP_MID, 0, 176 + (int32_t)i * (DG_BTN_H + DG_PAD));
         lv_obj_add_event_cb(b, BTNS[i].cb, LV_EVENT_CLICKED, NULL);
         dev_btns[i] = b;
     }
 
     /* 按钮内追加「当前值」label(与门禁设置页同款手法:btn>row>label) */
-    lv_obj_t *standby = dev_btns[7];
-    lv_obj_t *menuto = dev_btns[8];
+    lv_obj_t *standby = dev_btns[6];
+    lv_obj_t *menuto = dev_btns[7];
     lv_obj_t *row1 = lv_obj_get_child(standby, 0);
     s_lb_standby = lv_label_create(row1);
     lv_obj_set_style_text_font(s_lb_standby, DG_FONT_SUB, 0);

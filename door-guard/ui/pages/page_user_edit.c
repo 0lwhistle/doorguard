@@ -322,7 +322,7 @@ static void refresh(void)
     /* IC 行:卡号展示一律掩码(spec-database §3);UI 挂起时整行未建 */
     if (s_val_ic) {
         if (s_ic_enrolling)
-            val_set(s_val_ic, _("请刷卡..."));
+            val_set(s_val_ic, _("请刷卡"));
         else if (rec.ic_card[0]) {
             char masked[16];
             mask_card(rec.ic_card, masked, sizeof(masked));
@@ -498,8 +498,8 @@ static void on_auth(lv_event_t *e)
         if (avail[i])
             snprintf(items[i], sizeof(items[i]), "%s", names[i]);
         else
-            snprintf(items[i], sizeof(items[i]), "%s%s", names[i],
-                     _("（未录入）"));
+            snprintf(items[i], sizeof(items[i]), "%s %s", names[i],
+                     _("未录入"));
         item_p[i] = items[i];
         enabled[i] = avail[i];
         checked[i] = (cur & bits[i]) != 0;
@@ -580,7 +580,7 @@ static void apply_ic_pick(void *ud, int idx)
     (void)ud;
     if (idx == 0) {                       /* 录入/重新录入 */
         /* 读卡器不在位则入口即拒:provider 打不开节点会一直降级,永远等
-         * 不到 EV_IC_CARD,不预检就是「请刷卡...」无限空等(验证侧 FSM 有
+         * 不到 EV_IC_CARD,不预检就是「请刷卡」无限空等(验证侧 FSM 有
          * reason=9 门禁,录入侧此前漏了这层) */
         if (!card_provider_ready()) {
             dg_popup_fail(_("读卡器未就绪"), 1500, NULL, NULL);

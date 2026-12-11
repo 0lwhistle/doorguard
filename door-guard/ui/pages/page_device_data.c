@@ -59,13 +59,21 @@ static void on_user_clear(lv_event_t *e)
     ask_clear(_("确认清除所有用户?"), DG_DATA_OP_USER_CLEAR);
 }
 
+/* ALL_CLEAR 确认:正文单独承载「保留什么」,不把长括号塞进标题/按钮 */
+static void all_clear_ok(void *ud)
+{
+    (void)ud;
+    s_pending_op = DG_DATA_OP_ALL_CLEAR;   /* 先记后发:回执可能极快回来 */
+    bridge_data_op(DG_DATA_OP_ALL_CLEAR);
+}
+
 static void on_all_clear(lv_event_t *e)
 {
     (void)e;
     /* P2(2026-11-21 审查):ALL_CLEAR 边界=清用户+恢复默认配置,
      * 通行记录与 Web 账号保留(审计连续性),文案明示防运维误判已脱敏 */
-    ask_clear(_("确认清除所有数据?(通行记录与Web账号保留)"),
-              DG_DATA_OP_ALL_CLEAR);
+    dg_popup_detail(_("确认清除所有数据"), _("通行记录与Web账号保留"),
+                    true, all_clear_ok, NULL);
 }
 
 static void on_cfg_reset(lv_event_t *e)

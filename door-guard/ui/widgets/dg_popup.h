@@ -52,6 +52,11 @@ void dg_popup_choice_ex(const char *title, const char *const *options, int cnt,
                         uint32_t red_mask, void (*on_pick)(void *ud, int idx),
                         void (*on_cancel)(void *ud), void *ud);
 
+/** 详情确认弹窗:标题 + 正文 + 确定(可选红色破坏性)。
+ *  长说明/括号补充放正文换行,不要塞进按钮或标题(2026-12-12 用户要求)。 */
+void dg_popup_detail(const char *title, const char *body, bool danger,
+                     void (*on_ok)(void *ud), void *ud);
+
 /** 多选弹窗配置(验证方式等「多开多关」场景,2026-10-04) */
 typedef struct {
     const char *title;              /**< 已 _() 的标题 */
