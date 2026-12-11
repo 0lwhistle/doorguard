@@ -567,6 +567,12 @@ static int atomic_write(const char *path, const char *data)
         return DG_ERR_IO;
     }
     fclose(f);
+    /* S2(12-12 安全审查):cur 配置含明文口令(rtsp/mqtt),收权到 owner-only——
+     * 0644 世界可读在任何 umask 下都被收紧 */
+    if (chmod(tmp, 0600) != 0) {
+        remove(tmp);
+        return DG_ERR_IO;
+    }
     if (rename(tmp, path) != 0) {
         remove(tmp);
         return DG_ERR_IO;

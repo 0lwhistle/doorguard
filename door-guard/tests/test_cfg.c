@@ -181,12 +181,52 @@ static void test_set_flush_reset(void)
     DG_CHECK(cfg_reset_key("no_such_key") == DG_ERR_PARAM);
 }
 
+/* ---- C5 rtsp.* json-only 键(2026-12-12 安全审查补):默认关/钳制/冲突错位 ---- */
+static void test_rtsp_keys(void)
+{
+    printf("[C5] rtsp keys: defaults / clamps / port conflict\n");
+
+    /* 无键:全默认(enabled=0 安全基线拍板) */
+    setup(1);
+    DG_CHECK(write_file(s_def, "{ \"network\": { \"web_port\": 80 } }") == 0);
+    DG_CHECK(write_file(s_cur, "{}") == 0);
+    DG_CHECK(cfg_load(s_def, s_cur) == DG_OK);
+    DG_CHECK(cfg_get()->rtsp_enabled == 0);
+    DG_CHECK(cfg_get()->rtsp_port == 8554);
+    DG_CHECK(cfg_get()->rtsp_password[0] == '\0');
+    DG_CHECK(cfg_get()->rtsp_bitrate_kbps == 4096);
+
+    /* 正常覆盖 + 钳制:port<1024→8554;bitrate 越界收边 */
+    DG_CHECK(write_file(s_cur,
+        "{ \"rtsp\": { \"enabled\": true, \"port\": 80,"
+        " \"password\": \"pw\", \"bitrate_kbps\": 1 } }") == 0);
+    DG_CHECK(cfg_load(s_def, s_cur) == DG_OK);
+    DG_CHECK(cfg_get()->rtsp_enabled == 1);
+    DG_CHECK(cfg_get()->rtsp_port == 8554);         /* 80<1024 回默认 */
+    DG_CHECK(strcmp(cfg_get()->rtsp_password, "pw") == 0);
+    DG_CHECK(cfg_get()->rtsp_bitrate_kbps == 256);  /* 下限收边 */
+
+    /* 端口冲突错位:rtsp 撞 web 则让位 */
+    DG_CHECK(write_file(s_cur,
+        "{ \"rtsp\": { \"enabled\": true, \"port\": 8081 },"
+        "  \"network\": { \"web_port\": 8081 } }") == 0);
+    DG_CHECK(cfg_load(s_def, s_cur) == DG_OK);
+    DG_CHECK(cfg_get()->rtsp_port == 8554);         /* web=8081→rtsp 让回 8554 */
+
+    DG_CHECK(write_file(s_cur,
+        "{ \"rtsp\": { \"enabled\": true, \"port\": 80 },"
+        "  \"network\": { \"web_port\": 8554 } }") == 0);
+    DG_CHECK(cfg_load(s_def, s_cur) == DG_OK);
+    DG_CHECK(cfg_get()->rtsp_port == 8555);         /* web=8554→rtsp 错到 8555 */
+}
+
 int main(void)
 {
     test_bad_inputs_fall_back();
     test_layering();
     test_db_migration_freeze();
     test_set_flush_reset();
+    test_rtsp_keys();
 
     char cmd[96];
     snprintf(cmd, sizeof(cmd), "rm -rf %s", s_dir);
