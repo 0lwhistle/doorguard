@@ -54,6 +54,7 @@
 - auth_provider.h（2026-11-14 retire：v2 草案已废，判定走 auth_fsm）
 - EV_NET_OTA_PROGRESS（2026-11-14 retire：事件已删，进度走 /api/ota/fw 轮询）
 - 131KB（2026-11-14 retire：app.js 现 164,021B）
+- 164,021B（2026-12-12 retire：Web 重绘后 app.js 177,758B / app.css 41,898B）
 - 28 用例（2026-11-14 retire：测试计数旧口径）
 - 34 用例（2026-11-14 retire：测试计数旧口径）
 
@@ -104,3 +105,5 @@
 - 2026-12-12 独立验收复验修复(L2):`dg_popup_detail` 补取消按钮、web auto 族加载 WiFi 数据、`status_is_scanning` 行首锚定、mqtt `topic_full` 有界拼接清零干净构建告警、test_vision_mode 心跳时序 flake 修复;证据=干净构建 WARNING_COUNT=0,ctest 56/56 连跑 3 次,test_vision_mode --repeat until-fail:20 全过
 
 - 2026-12-12 独立验收闭环(第三轮 PASS):`test_widgets` 详情弹窗改独立作用域,修复干净测试构建编译失败(ops/mask/card 重复定义);测试构建告警清零(llabs/memmem 声明、未用函数、沙箱命令缓冲)。证据=全新目录测试构建 WARNING=0 + ctest 56/56×3 + vision x20 + 应用 dg-build -c WARNING=0,HEAD 47416a4 两端同步;板子 192.168.2.50 离线,真机项待补
+- 2026-12-12 L2 UI 重绘(Precision Blue)落地:spec-ui §1 色值换 0x2563EB/0xEFF4FF+新增 border/text-sub/surface/chev/icon-bg+§1.1 版面 v2+Latin 字集说明;ui/README 增 dg_row/icon_font;theme.h/dg_btn/dg_row/page_device/users/menu/home + Lucide 字体生成物入库;ctest 56/56、vitest 59/59、dg-build/dg-build-pc 通过;板上 B 槽 v1.0.1-152-g4a5c1a6-dirty/md5 41a81591、web :80 200;verify exit=0
+- 2026-12-12 L2 第三批 UI 契约同步:spec-ui 13 页几何/42 图标/键盘与编辑导航外观;语言表 278 键(+5-3,en 指纹管理=Fingerprints);dg_list 首列 204→250;记录页列表高 1058;doc verify exit=0

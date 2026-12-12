@@ -7,40 +7,44 @@
  *
  * v1 取舍:密码输入明文显示(屏幕本机操作场景;web 侧经 HTTPS 缺位同样
  * 明文,暴露级与登录口令一致);隐藏网络(不广播 SSID)暂不支持,走手动添加。
+ *
+ * 2026-12-12 Precision Blue 版面:当前连接卡 + 扫描结果滚动卡 + 已存网络滚动卡;
+ * 行高 96,滚动窗口内层矩形裁剪,滚动条常显。
  */
 #include "page_wifi.h"
 #include "dg_log.h"
 #include "i18n.h"
 #include "theme.h"
 #include "widgets/dg_btn.h"
+#include "widgets/dg_chip.h"
 #include "widgets/dg_edit_nav.h"
 #include "widgets/dg_popup.h"
+#include "widgets/dg_row.h"
 #include "wifi/wifi_service.h"
 
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
-static lv_obj_t *s_status;                 /* 当前连接行 */
-static lv_obj_t *s_scan_list;              /* 扫描结果滚动容器 */
-static lv_obj_t *s_store_list;             /* 已存网络容器 */
+static lv_obj_t *s_row_cur;                /* 当前连接行 */
+static lv_obj_t *s_scan_list;              /* 扫描结果滚动窗口 */
+static lv_obj_t *s_store_list;             /* 已存网络滚动窗口 */
 static lv_obj_t *s_btn_scan;
 static bool s_busy_join;                   /* join 进行中防重入 */
 
 static char s_join_ssid[33];               /* 两步输入的草稿(ssid→psk) */
 
+static void on_manual_add(lv_event_t *e);
+
 /* ---- 刷新 ---- */
 
 static void refresh_status(void)
 {
-    if (!s_status)
+    if (!s_row_cur)
         return;
     wifi_status_t st;
     wifi_service_status_get(&st);
-    if (st.ssid[0])
-        lv_label_set_text_fmt(s_status, "%s: %s", _("当前连接"), st.ssid);
-    else
-        lv_label_set_text(s_status, _("未连接"));
+    dg_row_set_value(s_row_cur, st.ssid[0] ? st.ssid : _("未连接"));
 }
 
 static void join_confirm(void *ud, const char *text)
@@ -73,6 +77,61 @@ static void on_scan_item(lv_event_t *e)
     dg_popup_input(&cfg);
 }
 
+/* ---- 滚动窗口与行 ---- */
+
+/* 卡片内的滚动窗口:同尺寸内层容器,左右 24 内边距让分隔线缩进,
+ * 行宽 638;样式先清空,再显式补回 5px 圆角滚动条 */
+static lv_obj_t *scroll_window_create(lv_obj_t *card)
+{
+    lv_obj_t *win = lv_obj_create(card);
+    lv_obj_remove_style_all(win);
+    lv_obj_set_size(win, LV_PCT(100), LV_PCT(100));
+    lv_obj_align(win, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_set_style_bg_opa(win, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(win, 0, 0);
+    lv_obj_set_style_pad_hor(win, DG_ROW_PAD_HOR, 0);
+    lv_obj_set_style_pad_ver(win, 0, 0);
+    lv_obj_set_style_pad_row(win, 0, 0);
+    lv_obj_set_flex_flow(win, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(win, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_scroll_dir(win, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(win, LV_SCROLLBAR_MODE_ON);
+    lv_obj_set_style_width(win, 5, LV_PART_SCROLLBAR);
+    lv_obj_set_style_radius(win, LV_RADIUS_CIRCLE, LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_color(win, DG_COL_CHEV(), LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(win, LV_OPA_40, LV_PART_SCROLLBAR);
+    lv_obj_set_style_pad_all(win, 7, LV_PART_SCROLLBAR);
+    return win;
+}
+
+/* 窗口内的行:宽度撑满 638,左右 padding 归零(缩进由窗口给) */
+static lv_obj_t *row_add(lv_obj_t *list, const char *icon, const char *label,
+                         bool chevron)
+{
+    const dg_row_cfg_t cfg = { .icon = icon, .label = label,
+                               .no_chevron = !chevron };
+    lv_obj_t *row = dg_row_create(list, &cfg, 0);
+    lv_obj_set_style_pad_hor(row, 0, 0);
+    return row;
+}
+
+/* 空结果/提示用的单行占位(96 高,文字左侧垂直居中) */
+static void empty_row_add(lv_obj_t *list, const char *text)
+{
+    lv_obj_t *row = lv_obj_create(list);
+    lv_obj_remove_style_all(row);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(row, LV_PCT(100), DG_ROW_H);
+    lv_obj_t *l = lv_label_create(row);
+    lv_obj_clear_flag(l, LV_OBJ_FLAG_CLICKABLE);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, DG_FONT_CN, 0);
+    lv_obj_set_style_text_color(l, DG_COL_TEXT(), 0);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+}
+
 static void rebuild_scan_list(void)
 {
     if (!s_scan_list)
@@ -80,28 +139,26 @@ static void rebuild_scan_list(void)
     lv_obj_clean(s_scan_list);
     int n = wifi_service_scan_count();
     if (n == 0) {
-        lv_obj_t *empty = lv_label_create(s_scan_list);
-        lv_label_set_text(empty, _("无扫描结果,请重新扫描"));
-        lv_obj_set_style_text_color(empty, DG_COL_TEXT(), 0);
-        return;
+        /* 空结果首行提示;手动添加入口仍在末行,不能因扫描无结果而消失 */
+        empty_row_add(s_scan_list, _("无扫描结果,请重新扫描"));
     }
     for (int i = 0; i < n; i++) {
         wifi_scan_item_t it;
         if (wifi_service_scan_item(i, &it) != DG_OK)
             continue;
-        lv_obj_t *row = dg_btn_create_light(s_scan_list, NULL, it.ssid);
-        lv_obj_set_size(row, DG_SCREEN_W - 2 * DG_PAD - 24, 88);
-        lv_obj_t *tag = lv_label_create(row);
-        /* 文字标记代替图标:锁形/眼睛符号会被当成「表情符号」,且字体
-         * 覆盖不稳定;加密/开放两个字直接可读 */
-        lv_label_set_text_fmt(tag, "%s %s",
-                              it.locked ? _("加密") : _("开放网络"),
-                              it.signal);
-        lv_obj_set_style_text_color(tag, DG_COL_TEXT(), 0);
-        lv_obj_align(tag, LV_ALIGN_RIGHT_MID, -12, 0);
-        lv_obj_add_event_cb(row, on_scan_item, LV_EVENT_CLICKED,
-                            (void *)(intptr_t)i);
+        lv_obj_t *row = row_add(s_scan_list, DG_ICON_WIFI, it.ssid, false);
+        dg_chip_create(row, it.locked ? _("加密") : _("开放网络"),
+                       it.locked ? DG_CHIP_NEUTRAL : DG_CHIP_PRIMARY);
+        lv_obj_t *sig = lv_label_create(row);
+        lv_obj_clear_flag(sig, LV_OBJ_FLAG_CLICKABLE);
+        lv_label_set_text(sig, it.signal);
+        lv_obj_set_style_text_font(sig, DG_FONT_SUB, 0);
+        lv_obj_set_style_text_color(sig, DG_COL_TEXT_SUB(), 0);
+        dg_row_add_cb(row, on_scan_item, (void *)(intptr_t)i);
     }
+    /* 末行:手动添加入口 */
+    lv_obj_t *add = row_add(s_scan_list, DG_ICON_PLUS, _("手动添加"), true);
+    dg_row_add_cb(add, on_manual_add, NULL);
 }
 
 static void on_remove_confirm(void *ud, int idx)
@@ -112,9 +169,7 @@ static void on_remove_confirm(void *ud, int idx)
         wifi_service_remove(ssid);
     refresh_status();
     lv_obj_clean(s_store_list);          /* 下一页重建;此处简单置空提示 */
-    lv_obj_t *tip = lv_label_create(s_store_list);
-    lv_label_set_text(tip, _("已删除"));
-    lv_obj_set_style_text_color(tip, DG_COL_TEXT(), 0);
+    empty_row_add(s_store_list, _("已删除"));
 }
 
 static void on_store_item(lv_event_t *e)
@@ -134,19 +189,15 @@ static void rebuild_store_list(void)
     lv_obj_clean(s_store_list);
     int n = wifi_service_store_count();
     if (n == 0) {
-        lv_obj_t *empty = lv_label_create(s_store_list);
-        lv_label_set_text(empty, _("无已存网络"));
-        lv_obj_set_style_text_color(empty, DG_COL_TEXT(), 0);
+        empty_row_add(s_store_list, _("无已存网络"));
         return;
     }
     for (int i = 0; i < n; i++) {
         char ssid[33];
         if (wifi_service_store_item(i, ssid, sizeof(ssid)) != DG_OK)
             continue;
-        lv_obj_t *row = dg_btn_create_light(s_store_list, NULL, ssid);
-        lv_obj_set_size(row, DG_SCREEN_W - 2 * DG_PAD - 24, 88);
-        lv_obj_add_event_cb(row, on_store_item, LV_EVENT_CLICKED,
-                            (void *)(intptr_t)i);
+        lv_obj_t *row = row_add(s_store_list, DG_ICON_WIFI, ssid, true);
+        dg_row_add_cb(row, on_store_item, (void *)(intptr_t)i);
     }
 }
 
@@ -217,66 +268,65 @@ void page_wifi_create(lv_obj_t *parent)
     lv_obj_set_style_bg_color(parent, DG_COL_BG(), 0);
     lv_obj_set_style_bg_opa(parent, LV_OPA_COVER, 0);
 
+    const lv_coord_t line_title = lv_font_get_line_height(DG_FONT_TITLE);
+    const lv_coord_t line_cn = lv_font_get_line_height(DG_FONT_CN);
+    const lv_coord_t line_sub = lv_font_get_line_height(DG_FONT_SUB);
+
     lv_obj_t *title = lv_label_create(parent);
     lv_label_set_text(title, _("WiFi 设置"));
     lv_obj_set_style_text_font(title, DG_FONT_TITLE, 0);
     lv_obj_set_style_text_color(title, DG_COL_TEXT(), 0);
+    lv_obj_set_width(title, 380);
+    lv_obj_set_height(title, line_title);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 24);
 
     static const dg_edit_nav_ops_t ops = { .is_dirty = NULL, .save = NULL };
     dg_edit_nav_create(parent, &ops, false);
 
-    s_status = lv_label_create(parent);
-    lv_obj_set_style_text_font(s_status, DG_FONT_CN, 0);
-    lv_obj_set_style_text_color(s_status, DG_COL_TEXT(), 0);
-    lv_obj_align(s_status, LV_ALIGN_TOP_MID, 0, 96);
+    /* 卡片 A:当前连接(SSID 超宽打点,无箭头) */
+    lv_obj_t *card_cur = dg_row_card_create(parent, 96, 96);
+    const dg_row_cfg_t cur_cfg = { .icon = DG_ICON_WIFI,
+                                   .label = _("当前连接"),
+                                   .no_chevron = true };
+    s_row_cur = dg_row_create(card_cur, &cur_cfg, 0);
+    dg_row_set_last(s_row_cur);
     refresh_status();
 
-    s_btn_scan = dg_btn_create(parent, LV_SYMBOL_REFRESH, _("扫描"));
-    lv_obj_set_size(s_btn_scan, 150, 64);
-    lv_obj_align(s_btn_scan, LV_ALIGN_TOP_LEFT, DG_PAD, 140);
-    lv_obj_add_event_cb(s_btn_scan, on_scan, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *btn_add = dg_btn_create(parent, LV_SYMBOL_PLUS, _("手动添加"));
-    lv_obj_set_size(btn_add, 150, 64);
-    lv_obj_align(btn_add, LV_ALIGN_TOP_RIGHT, -DG_PAD, 140);
-    lv_obj_add_event_cb(btn_add, on_manual_add, LV_EVENT_CLICKED, NULL);
-
+    /* 标题行:扫描结果 + 扫描按钮(190×64,中心 609,240) */
     lv_obj_t *h1 = lv_label_create(parent);
     lv_label_set_text(h1, _("扫描结果"));
-    lv_obj_set_style_text_font(h1, DG_FONT_SUB, 0);
+    lv_obj_set_style_text_font(h1, DG_FONT_CN, 0);
     lv_obj_set_style_text_color(h1, DG_COL_TEXT(), 0);
-    lv_obj_align(h1, LV_ALIGN_TOP_LEFT, DG_PAD, 224);
+    lv_obj_align(h1, LV_ALIGN_TOP_LEFT, DG_PAD, 240 - line_cn / 2);
 
-    s_scan_list = lv_obj_create(parent);
-    lv_obj_set_size(s_scan_list, DG_SCREEN_W - 2 * DG_PAD - 8, 380);
-    lv_obj_align(s_scan_list, LV_ALIGN_TOP_MID, 0, 252);
-    lv_obj_set_flex_flow(s_scan_list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_bg_opa(s_scan_list, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(s_scan_list, 0, 0);
-    lv_obj_set_style_pad_all(s_scan_list, 4, 0);
+    s_btn_scan = dg_btn_create_light_lucide(parent, DG_ICON_REFRESH, _("扫描"));
+    lv_obj_set_size(s_btn_scan, 190, 64);
+    lv_obj_set_style_radius(s_btn_scan, DG_BTN_RADIUS, 0);
+    lv_obj_align(s_btn_scan, LV_ALIGN_TOP_RIGHT, -DG_PAD, 208);
+    lv_obj_add_event_cb(s_btn_scan, on_scan, LV_EVENT_CLICKED, NULL);
 
+    /* 卡片 B:扫描结果滚动列表 */
+    lv_obj_t *card_scan = dg_row_card_create(parent, 280, 384);
+    s_scan_list = scroll_window_create(card_scan);
+
+    /* 标题行:已存网络 + 点按条目删除 */
     lv_obj_t *h2 = lv_label_create(parent);
     lv_label_set_text(h2, _("已存网络"));
-    lv_obj_set_style_text_font(h2, DG_FONT_SUB, 0);
+    lv_obj_set_style_text_font(h2, DG_FONT_CN, 0);
     lv_obj_set_style_text_color(h2, DG_COL_TEXT(), 0);
-    lv_obj_align(h2, LV_ALIGN_TOP_LEFT, DG_PAD, 648);
+    lv_obj_align(h2, LV_ALIGN_TOP_LEFT, DG_PAD, 720 - line_cn / 2);
 
-    /* 操作提示单独成行,不塞进标题括号里 */
     lv_obj_t *h2_hint = lv_label_create(parent);
     lv_label_set_text(h2_hint, _("点按条目删除"));
     lv_obj_set_style_text_font(h2_hint, DG_FONT_SUB, 0);
-    lv_obj_set_style_text_color(h2_hint, DG_COL_TEXT(), 0);
-    lv_obj_set_style_text_opa(h2_hint, DG_OPA_TEXT_DIM, 0);
-    lv_obj_align(h2_hint, LV_ALIGN_TOP_RIGHT, -DG_PAD, 648);
+    lv_obj_set_style_text_color(h2_hint, DG_COL_TEXT_SUB(), 0);
+    lv_obj_align(h2_hint, LV_ALIGN_TOP_RIGHT, -DG_PAD, 720 - line_sub / 2);
 
-    s_store_list = lv_obj_create(parent);
-    lv_obj_set_size(s_store_list, DG_SCREEN_W - 2 * DG_PAD - 8, 260);
-    lv_obj_align(s_store_list, LV_ALIGN_TOP_MID, 0, 676);
-    lv_obj_set_flex_flow(s_store_list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_bg_opa(s_store_list, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(s_store_list, 0, 0);
-    lv_obj_set_style_pad_all(s_store_list, 4, 0);
+    /* 卡片 C:已存网络滚动列表 */
+    lv_obj_t *card_store = dg_row_card_create(parent, 760, 384);
+    s_store_list = scroll_window_create(card_store);
 
     rebuild_scan_list();
     rebuild_store_list();
@@ -285,7 +335,9 @@ void page_wifi_create(lv_obj_t *parent)
 
 void page_wifi_destroy(void)
 {
-    s_status = s_scan_list = s_store_list = s_btn_scan = NULL;
+    s_row_cur = NULL;
+    s_scan_list = s_store_list = NULL;
+    s_btn_scan = NULL;
     s_busy_join = false;
     DG_LOGI("[WIFINET]", "page destroy");
 }

@@ -275,6 +275,10 @@ RK_UPDATE=y ./build.sh firmware # 打包 update.img
   功能仍在(开机日志「mdns 通告完成」),但 Windows 侧 doorguard.local 的 DNS 记录
   已过期失效(2026-12-11)——**现行以 IP 直连为准** http://192.168.2.50,板 IP 以
   `/etc/dhcpcd.conf`(wlan0 静态)为准,变更后同步 env/env.sh 的 DOORGUARD_IP
+- **2026-12-12 板端实测 web=80**(cur_config `web=80`;8080 不监听):`http://192.168.2.50/`
+  返回 200;新 UI 上线判据 = `/assets/app.css` 含 `--primary: #2563eb` 且 `index.html`
+  无 `user-scalable`。WSL 侧若 `no route to host` 而 Windows 侧 ping/ssh 正常,改
+  Windows 侧 curl/ssh 或按 §7.1 走手工 OTA。
 - 板网络现状(v4,2026-12-11):wlan0 静态 192.168.2.50(用户配 /etc/dhcpcd.conf);
   **Seekwave 驱动带 wlan1 副口(p2p 用,无 IPv4,不会被主接口规则误选)**;用户
   dhcpcd.conf 的 wlan0 static 块与 cur_config `net_*` 是**双事实源**:web 静态生效后
@@ -305,6 +309,10 @@ RK_UPDATE=y ./build.sh firmware # 打包 update.img
 
 ### 7.3 板上 UI 走查环境(2026-09-28 实测定版)
 
+- **2026-12-12 UI v2 坐标**:`tools/board-walk/README.md` 已更新——主页菜单/验证
+  =(189/531,1188);菜单 用户/设备/门禁/记录=(194/526,326|650);返回统一左上
+  (91,48);设备管理 10 行 y=176+i*96+48;用户行首=(360,144)、添加=(668,52)、
+  翻页=(275/445,1232)。设备管理 10 行×96、用户 6 条/页、菜单 308×300。
 - **组件**:tools/board-walk/(注入库源码 dg_touch_inject.c、取帧脚本、
   perf 工具);板上持久目录 /root/dg_walk/(注入库 .so + walk 脚本),
   WSL 侧 /root/dg_walk/(历史截图/编译产物)。

@@ -9,24 +9,47 @@
 
 | token | 值 | 用途 |
 |---|---|---|
-| `DG_COLOR_PRIMARY` | `0x1E88E5` | 主蓝:按钮底、标题栏、选中态 |
-| `DG_COLOR_PRIMARY_DARK` | `0x1565C0` | 按钮按下态 |
+| `DG_COLOR_PRIMARY` | `0x2563EB` | 主蓝:按钮底、标题栏、选中态 |
+| `DG_COLOR_PRIMARY_DARK` | `0x1D4ED8` | 按钮按下态 |
 | `DG_COLOR_BG` | `0xFFFFFF` | 页面底色 |
-| `DG_COLOR_BG_LIGHT` | `0xE3F2FD` | 卡片/分区底 |
+| `DG_COLOR_BG_LIGHT` | `0xEFF4FF` | 卡片/分区底 |
 | `DG_COLOR_TEXT` | `0x000000` | 主文字(2026-09-29 拍板纯黑,原 0x212121 发灰) |
+| `DG_COLOR_TEXT_SUB` | `0x344054` | 次要文字/右侧值(2026-12-12) |
 | `DG_COLOR_OK` | `0x2E7D32` | 成功(绿) |
+| `DG_COLOR_OK_BG` | `0xE8F5E9` | 成功浅底(结果图标块/提示条,2026-12-12) |
 | `DG_COLOR_ERR` | `0xC62828` | 失败(红)/**删除类控件底色** |
+| `DG_COLOR_ERR_BG` | `0xFEF3F2` | 危险浅底(危险行图标块/提示条,2026-12-12) |
 | `DG_COLOR_ERR_DARK` | `0x8E0000` | 红色控件按下态(2026-09-27) |
 | `DG_COLOR_WARN` | `0xF9A825` | 脸框黄(检测中) |
 | `DG_COLOR_SCRIM` | `0x000000` | 推流/照片上的文字衬底(半透明黑 chip) |
+| `DG_COLOR_BORDER` | `0xE4E7EC` | 行/卡片描边 |
+| `DG_COLOR_SURFACE` | `0xF7F9FC` | 次级表面/角色 tag 底 |
+| `DG_COLOR_CHEV` | `0x98A2B3` | 箭头/占位符号 |
+| `DG_COLOR_ICON_BG` | `0xEFF4FF` | 图标容器底 |
+
+> 2026-12-12 Precision Blue 换肤:主蓝由 `0x1E88E5` 下沉到 `0x2563EB`,
+> 浅底 `0xEFF4FF`;新增 border/text-sub/surface/chev/icon-bg 五组 token。
+> 状态色(OK/ERR/WARN)沿用旧值,避免脸框/结果弹窗语义漂移。
+
+**图标与按钮(2026-12-12)**
+- 设备端第三批的 13 页全部使用 **Lucide 图标字体**(ISC):`ui/font/icon_font.h` 的
+  `DG_ICON_*`(42 个) + `DG_FONT_ICON`(32)/`DG_FONT_ICON_LG`(56)。
+  仍有一处前两批遗留:主页网络状态图标 `page_home.c` 的 `LV_SYMBOL_WIFI`(独立 label);
+  两套不能混用(字形不在同一字体)。
+- 新按钮 API:`dg_btn_create_lucide` / `_light_lucide` / `_danger_lucide` /
+  `_outline_lucide` / `dg_btn_create_ghost`(视频层上的 40% 黑 scrim,无 blur)。
+- 设置行统一用 `widgets/dg_row`(图标块 52、标签 30、副标签/值 26、动作文字、箭头),
+  不复用 `dg_btn`(保留 `dg_btn_set_label` 契约)。
+- 菜单卡片为白底 + 1px 描边 + 112px 浅蓝图标容器,卡片 308×300,按下整卡变主蓝。
 
 **对比度与删除红色规范(2026-09-27 用户反馈「字体要黑色,不然看不清;
 删除相关的用红色」)**:
 - 换底色必须换字色:浅底控件按下变主蓝时,文字/图标同步转白
   (dg_btn_create_light 与菜单宫格卡片已内置;新控件照此办理)
-- **删除/清除等破坏性操作一律红色**:`dg_btn_create_danger`(红底白字)
-  或 `dg_popup_choice_ex(red_mask)` 指定红色选项;已应用于「删除用户」行、
-  删除确认与「清除人脸」选项
+- **删除/清除等破坏性操作一律红色**:`dg_btn_create_danger`(红底白字)、
+  `dg_popup_choice_ex(red_mask)` 指定红色选项,或 `dg_row` 的 `danger` 行
+  (红字红图标、浅红图标块,2026-12-12 设备数据四行);已应用于「删除用户」、
+  删除确认、「清除人脸」选项与设备数据页四个清除项
 
 - **层次感 token(2026-09-22)**:`DG_OPA_SCRIM`(衬底 40%)、
   `DG_OPA_CARD_LINE`(卡片半透明白描边 60%)、`DG_OPA_TEXT_DIM`(次要文字
@@ -34,12 +57,34 @@
   「字体和 label 尽量全是黑色」——次要文字不再降透明度、层级靠字号档,
   token 保留以便回调)——卡片与按钮加半透明白边,推流上的时钟/网络/提示
   文字一律加黑色半透明衬底 chip(推流/蓝底上仍白字,换底色必须换字色)
-- **每个按钮 = 图标 + label**:统一 `ui/widgets/dg_btn_create(icon_sym, label)` 创建,
-  图标优先用 LVGL 内置 symbol(如 `LV_SYMBOL_SETTINGS`),不合适用户后续会换
-  (例外:菜单宫格卡片为页内自定义组件——浅蓝底+白描边,按下变主蓝)
+- **每个按钮 = 图标 + label**:统一 `ui/widgets/dg_btn_create(icon_sym, label)` 创建;
+  旧页面用 LVGL 内置 symbol(`LV_SYMBOL_*`),新页面用 `DG_ICON_*`(Lucide 字体,见 §1.1);
+  (例外:菜单宫格卡片为页内自定义组件——白底 + 1px 描边 + 浅蓝图标容器,按下变主蓝)
 - 所有 label 文本一律 `_("原文")` 包裹(`ui/i18n.h` 提供 `_()`)
 - 弹窗统一走 `ui/widgets/dg_popup.h`:`dg_popup_success() / dg_popup_fail() / dg_popup_input() /
   dg_popup_choice()`,自动处理图层、自动关闭定时、回调
+
+### 1.1 版面 v2(2026-12-12)
+
+| 页面 | 几何 |
+|---|---|
+| 设备管理 | 10 行 ×`DG_ROW_H`(96),group 顶 176、高 960;时间 y=90;返回左上 150×64;行 = 图标 52 + 标签 30 + 值 26 + 箭头 28 |
+| 用户列表 | 6 条/页;行 96;列表顶 96、高 660;头像 40(THUMB);姓名 30 + `LONG_DOT`(宽 360、高 36);副标题只显示 `ID xxx`;角色 tag 26;底部翻页 150×64 |
+| 菜单 | 2×2 卡 308×300;grid 640×624、顶 176;标签 30/最大宽 260 可两行;返回左上 |
+| 主页 | 底部双按钮 314×96、底边距 44、圆角 18;菜单 = ghost(40% 黑 + 1px 白边),验证 = 主蓝 |
+| 用户编辑 | 单卡 y=96,高 864(有 IC)/768;行 96,验证方式/人脸两段式 144;卡下 24 删除用户(688×96);动作文字在值与箭头之间 |
+| 门禁设置 | 单卡 y=96 高 288,三行 96,右侧值 + 箭头 |
+| 记录查询 | 标题带总数;副标题 y=80;列表 y=122 高 1056,每页 11 条;底栏 y=1200(时间 170 宽,上/下一页各 150) |
+| 网络配置 | 单卡 y=96,六行 96;WiFi 行按网卡族显隐时卡高 480/576;右上「应用」190×64 |
+| WiFi 设置 | 当前连接卡 y=96 高 96;扫描结果卡 y=280 高 384;已存网络卡 y=760 高 384(内层滚动窗口,滚动条常显) |
+| Web 管理 | 信息卡 y=96 高 288(两行式无箭头);默认密码提示条 y=400 高 56;操作卡 y=488 高 192;底部提示 y=704 可换行 |
+| 人脸识别设置 | 三张滑条卡 y=96 起间隔 24(卡高随说明 201/234);提示跟最后一张 +24 |
+| 屏幕显示 | 一张滑条卡 y=96(说明固定两行,卡高 234) |
+| 指纹管理 | 副标题 y=80;卡片 y=132 高 288,三行 96,动作「录入/删除」+箭头;录入引导窗 560 宽白卡(遮罩 40%) |
+| 关于设备 | 信息卡 A y=96/288、B y=408/192;发布说明 y=624;状态行 y=728(最多 2 行);自动更新卡 y=816 高 96;按钮 936/1048/1160(688×96) |
+| 设备数据 | 提示条 y=96 高 64;卡片 y=176 高 384,四个 danger 行(实心红字的行,非红底按钮) |
+| 拍摄(人脸录入) | 标题黑底 chip 白字顶部居中(提示 chip 在其下 16px);底部双按钮 314×96、底边距 44 |
+| 字体 | 16/26/30 三档并入 Latin-1 Supplement + Latin Extended-A(U+00A0–U+017F)与常用标点(U+2000–U+206F);40px 标题档仍只含语言表字集。Latin 区间必须挂在 DejaVu 的 `-r` 上,不要放进 `--symbols`(那只会从最后一个 Droid CJK 字体取字形) |
 
 ## 2. 多语言(i18n)
 
@@ -124,7 +169,11 @@
   键入 = 光标处插入、⌫ = 删光标前一个**完整 UTF-8 字符**(旧实现按字节删,
   中文预填会删出半个字符乱码——一并修复)。光标按字符索引与 textarea 同
   单位,每次键入/删除前从 textarea 读回(点击/◀▶ 之后以 LVGL 为权威)。
-  光标键箭头走 LVGL 内置 symbol(dg_font_cn 字集=语言表+GB2312,无 ◀▶ 字形)
+  光标键箭头走 Lucide `DG_ICON_CHEVRON_LEFT/RIGHT`(与其余图标同一字体);
+- **键帽外观(2026-12-12 第三批)**:数字/字母/空格/⇧/切页键 = 白底 + 1px
+  描边 + 黑字(`dg_btn_create_outline_lucide`),按下主蓝底白字;⌫ = 图标键
+  (`DG_ICON_DELETE`,不带文字);确认 = 主蓝 Lucide 对勾 + 「确认」;页脚
+  ◀/▶ = `DG_ICON_CHEVRON_LEFT/RIGHT`。键位坐标不随换肤变化(A0 存档逐项核对)。
 - **2026-09-27 三修**(用户反馈:切不到数字/无删除/空白按钮):①ABC↔123 切换
   曾因 on_toggle 传错 user_data(恒 NULL)而完全失效;②字母页「删除」键曾因
   每行 10 键×10%+间距超 100% 被挤出屏幕右缘(键宽改 9%);③空格键 label 曾是
@@ -150,6 +199,10 @@
 |---|---|---|
 | 返回 | 固定**左上角** | 页面 dirty(有未保存修改)→ 弹「保存退出 / 直接退出」确认;不 dirty 直接返回 |
 | 保存 | 固定**右上角** | 提交草稿;成功后返回不再询问 |
+
+外观(2026-12-12 第三批):返回 = `dg_btn_create_light_lucide(DG_ICON_ARROW_LEFT)`,
+保存 = `dg_btn_create_lucide(DG_ICON_SAVE)`,均 150×64、圆角 `DG_BTN_RADIUS`,
+位置 (16,16) 与右上 (-16,16) 不变。
 
 **全字段草稿化(2026-09-27 用户反馈「编辑不要立即落盘,只是预览,点保存
 才落盘」)**:dirty = 字段草稿 ∪ ADD 待建内容(姓名/密码)∪ 人脸草稿 ∪
@@ -230,7 +283,7 @@ door-guard/ui/
 ├── navigator/         页面管理器(register/dispatch;页面上限=NAV_MAX_PAGES 16)
 ├── presenters/        每页一个 presenter:注册页面、on_evt 渲染编排、弹窗文案、导航决策(逻辑见 spec-auth-business.md)
 ├── pages/             纯视图:建控件+setter;点击转 bridge 动作(page_home/page_standby/page_menu/…共 16 页)
-├── widgets/           dg_btn / dg_popup / dg_kbd(数字键盘)/ dg_list / dg_avatar / dg_edit_nav / dg_preview / dg_font_clock
+├── widgets/           dg_btn / dg_row / dg_chip / dg_slider / dg_popup / dg_kbd / dg_list / dg_avatar / dg_edit_nav / dg_preview / dg_font_clock
 ├── font/              gen.sh 生成的中文字形库(改语言表后必跑,见 §3)
 └── port.c/.h          LVGL 移植层
 ```
@@ -243,6 +296,8 @@ door-guard/ui/
 ## 5. 验收自检(UI 相关,每次提交 UI 改动前过一遍)
 
 - 所有文本 `_("")` 包裹,zh-CN/en-US 两份 json 均有键(跑 i18n 一致性测试)
+- 新图标:42 个 `DG_ICON_*` 在 32/56 两档都有字形(test_i18n 的 icon_font_check)
+- 用户姓名:Latin-1/Extended-A(ś/ń/ł)与 `·/–/—` 在 16/26/30 三档都有字形(test_i18n 的 latin_font_check)
 - 每个按钮有图标;蓝白主题;无裸色值
 - 弹窗期间背景推流不冻结;5s/1.5s 超时行为与 spec-auth-business.md 一致
-- 720×1280 竖屏无截断;模拟器与板上表现一致
+- 720×1280 竖屏无截断(设备管理 10 行、用户 6 行、菜单 2×2 按 §1.1 量);模拟器与板上表现一致

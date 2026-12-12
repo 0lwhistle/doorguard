@@ -1,12 +1,13 @@
 /*
  * page_device_data.c — 设备数据页(设备管理 → 关于设备 → 设备数据;2026-10-11)
  *
- * 四个破坏性操作(清指纹/清用户/清数据/复位配置),全部红底 + 二次确认。
+ * 四个破坏性操作(清指纹/清用户/清数据/复位配置),全部 danger 行 + 二次确认。
  * 交互:点击 → dg_popup_choice_ex 确认 → on_pick 里 s_pending_op 先记后发
  * (bridge_data_op),回执经 UI_EVT_DATA_OP_RESULT 由 presenter 转回本页,
  * 按 s_pending_op 配对——陈旧或他页的回执一律丢弃。
  * 结果弹窗在本页发(与 about 页同款):收到回执即弹,不持有任何控件指针;
  * 页面销毁时把 s_pending_op 归 -1,迟到的回执自然不匹配、不会弹到别的页上。
+ * 2026-12-12 第三批重排:提示条 + 4 个 danger 行(方案 §5.10)。
  */
 #include "page_device_data.h"
 #include "dg_log.h"
@@ -17,6 +18,7 @@
 #include "theme.h"
 #include "widgets/dg_btn.h"
 #include "widgets/dg_popup.h"
+#include "widgets/dg_row.h"
 
 #include <stdint.h>
 
@@ -93,6 +95,35 @@ void page_device_data_on_result(const ev_sys_data_op_t *ev)
         dg_popup_fail(_("操作失败"), 1500, NULL, NULL);
 }
 
+/* 顶部提示条:ERR_BG 底 + ALERT 图标 + 红字 */
+static void warn_bar_create(lv_obj_t *parent)
+{
+    lv_obj_t *bar = lv_obj_create(parent);
+    lv_obj_remove_style_all(bar);
+    lv_obj_clear_flag(bar, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(bar, DG_SCREEN_W - 2 * DG_PAD, 64);
+    lv_obj_align(bar, LV_ALIGN_TOP_MID, 0, 96);
+    lv_obj_set_style_bg_color(bar, DG_COL_ERR_BG(), 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(bar, 16, 0);
+    lv_obj_set_style_pad_hor(bar, DG_ROW_PAD_HOR, 0);
+    lv_obj_set_style_pad_column(bar, 12, 0);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *ico = lv_label_create(bar);
+    lv_label_set_text(ico, DG_ICON_ALERT);
+    lv_obj_set_style_text_font(ico, DG_FONT_ICON, 0);
+    lv_obj_set_style_text_color(ico, DG_COL_ERR(), 0);
+
+    lv_obj_t *txt = lv_label_create(bar);
+    lv_label_set_text(txt, _("清除后不可恢复"));
+    lv_obj_set_style_text_font(txt, DG_FONT_SUB, 0);
+    lv_obj_set_style_text_color(txt, DG_COL_ERR(), 0);
+}
+
 void page_device_data_create(lv_obj_t *parent)
 {
     DG_LOGI("[DEVICE_DATA]", "page create");
@@ -103,43 +134,46 @@ void page_device_data_create(lv_obj_t *parent)
     lv_label_set_text(title, _("设备数据"));
     lv_obj_set_style_text_font(title, DG_FONT_TITLE, 0);
     lv_obj_set_style_text_color(title, DG_COL_TEXT(), 0);
+    lv_obj_set_width(title, 380);
+    lv_obj_set_height(title, 44);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 24);
 
-    lv_obj_t *back = dg_btn_create_light(parent, LV_SYMBOL_LEFT, _("返回"));
+    lv_obj_t *back = dg_btn_create_light_lucide(parent, DG_ICON_ARROW_LEFT,
+                                                _("返回"));
     lv_obj_set_size(back, 150, 64);
     lv_obj_align(back, LV_ALIGN_TOP_LEFT, DG_PAD, 16);
     lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
 
-    /* 破坏性页:顶部一句总告警(逐条确认弹窗只给动作名,后果在这里讲一次) */
-    lv_obj_t *warn = lv_label_create(parent);
-    lv_label_set_text(warn, _("清除后不可恢复"));
-    lv_obj_set_style_text_font(warn, DG_FONT_SUB, 0);
-    lv_obj_set_style_text_color(warn, DG_COL_ERR(), 0);
-    lv_obj_align(warn, LV_ALIGN_TOP_MID, 0, 116);
+    warn_bar_create(parent);
 
-    lv_obj_t *b1 = dg_btn_create_danger(parent, LV_SYMBOL_TRASH,
-                                        _("清除所有指纹"));
-    lv_obj_set_size(b1, DG_SCREEN_W - 2 * DG_PAD, DG_BTN_H);
-    lv_obj_align(b1, LV_ALIGN_TOP_MID, 0, 180);
-    lv_obj_add_event_cb(b1, on_finger_clear, LV_EVENT_CLICKED, NULL);
+    /* 4 个 danger 行,行中心 224 / 320 / 416 / 512 */
+    lv_obj_t *card = dg_row_card_create(parent, 176, 384);
 
-    lv_obj_t *b2 = dg_btn_create_danger(parent, LV_SYMBOL_TRASH,
-                                        _("清除所有用户"));
-    lv_obj_set_size(b2, DG_SCREEN_W - 2 * DG_PAD, DG_BTN_H);
-    lv_obj_align(b2, LV_ALIGN_TOP_MID, 0, 180 + DG_BTN_H + DG_PAD);
-    lv_obj_add_event_cb(b2, on_user_clear, LV_EVENT_CLICKED, NULL);
+    const struct {
+        const char *icon;
+        const char *label;
+        lv_event_cb_t cb;
+    } ROWS[] = {
+        { DG_ICON_TRASH,      _("清除所有指纹"), on_finger_clear },
+        { DG_ICON_TRASH,      _("清除所有用户"), on_user_clear },
+        { DG_ICON_TRASH,      _("清除所有数据"), on_all_clear },
+        { DG_ICON_ROTATE_CCW, _("恢复默认配置"), on_cfg_reset },
+    };
 
-    lv_obj_t *b3 = dg_btn_create_danger(parent, LV_SYMBOL_TRASH,
-                                        _("清除所有数据"));
-    lv_obj_set_size(b3, DG_SCREEN_W - 2 * DG_PAD, DG_BTN_H);
-    lv_obj_align(b3, LV_ALIGN_TOP_MID, 0, 180 + 2 * (DG_BTN_H + DG_PAD));
-    lv_obj_add_event_cb(b3, on_all_clear, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *b4 = dg_btn_create_danger(parent, LV_SYMBOL_REFRESH,
-                                        _("恢复默认配置"));
-    lv_obj_set_size(b4, DG_SCREEN_W - 2 * DG_PAD, DG_BTN_H);
-    lv_obj_align(b4, LV_ALIGN_TOP_MID, 0, 180 + 3 * (DG_BTN_H + DG_PAD));
-    lv_obj_add_event_cb(b4, on_cfg_reset, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *rows[sizeof(ROWS) / sizeof(ROWS[0])] = { 0 };
+    for (size_t i = 0; i < sizeof(ROWS) / sizeof(ROWS[0]); i++) {
+        const dg_row_cfg_t cfg = {
+            .icon = ROWS[i].icon,
+            .label = ROWS[i].label,
+            .danger = true,
+        };
+        lv_obj_t *row = dg_row_create(card, &cfg, (int32_t)i * DG_ROW_H);
+        dg_row_add_cb(row, ROWS[i].cb, NULL);
+        rows[i] = row;
+    }
+    dg_row_set_last(rows[sizeof(ROWS) / sizeof(ROWS[0]) - 1]);
 }
 
 void page_device_data_destroy(void)

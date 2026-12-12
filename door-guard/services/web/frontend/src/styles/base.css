@@ -1,5 +1,5 @@
 /*
- * base.css — 复位与排版(不含动效,动效在 animations.css)
+ * base.css — 复位与排版（不含动效，动效在 animations.css）
  */
 * {
   box-sizing: border-box;
@@ -10,7 +10,7 @@ body {
   padding: 0;
 }
 html {
-  /* 触摸端:禁双击缩放与点按高亮(按下"变大"的观感来自浏览器缩放,不是 CSS) */
+  /* 触摸端：禁双击缩放与点按高亮（按下"变大"的观感来自浏览器缩放，不是 CSS） */
   touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
@@ -21,33 +21,76 @@ body {
   color: var(--text);
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 h1,
 h2,
 h3 {
   margin: 0;
+  letter-spacing: -0.015em;
+}
+h1 {
+  letter-spacing: -0.02em;
+}
+p {
+  margin: 0;
 }
 a {
   color: var(--primary-dark);
+  text-underline-offset: 2px;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+img,
+svg {
+  max-width: 100%;
 }
 code,
 pre {
   font-family: var(--mono);
 }
-/* 通用小工具类(跨组件复用的纯排版语义) */
+::selection {
+  background: var(--primary-100);
+  color: var(--text);
+}
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* 通用小工具类（跨组件复用的纯排版语义） */
 .muted {
   color: var(--muted);
 }
 .small {
   font-size: 12px;
+  line-height: 1.5;
 }
 .mono {
   font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 .center {
   text-align: center;
 }
-/* 滚动条:浅色细条,贴合蓝白主题 */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.clamp-1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 滚动条：浅色细条，贴合蓝白主题 */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
@@ -59,4 +102,13 @@ pre {
 *::-webkit-scrollbar-thumb {
   background: var(--line);
   border-radius: var(--radius-pill);
+}
+
+/* 移动端输入字号 ≥16px：避免聚焦时浏览器自动放大页面（不禁缩放） */
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }

@@ -10,7 +10,7 @@
 
 #include "lvgl.h"
 
-/** 创建预览控件;log_tag 用于节流日志前缀(如 "HOME"/"CAPTURE") */
+/** 创建预览控件;log_tag 用于节流日志前缀(如 「HOME」/「CAPTURE」) */
 lv_obj_t *dg_preview_create(lv_obj_t *parent, const char *log_tag);
 
 /** 页面定时器回调:拉取最新帧并上屏(约 20ms 一次;内部有 seq 去重) */

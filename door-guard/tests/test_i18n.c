@@ -4,11 +4,13 @@
  * 自动化三查:
  *   1. 扫描 ui/ 全部源码的 `_("...")` 键,断言 zh-CN/en-US 两份 json 全覆盖
  *   2. 字符串字面量里的裸中文(未经 _() 包裹)必须为 0
- *   3. zh-CN 全部键的字符在生成字体 dg_font_cn_16 中都有字形
+ *   3. zh-CN 全部键的字符在生成字体 dg_font_cn_16 / dg_font_cn_40 中都有字形
  */
 #include "cJSON.h"
 #include "dg_test.h"
+#include "font/icon_font.h"
 #include "lvgl.h"
+#include "theme.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -140,8 +142,8 @@ static void scan_dir(const char *dir)
     closedir(d);
 }
 
-/** 检查一段文本的全部 CJK 字符在生成字体中有字形 */
-static void font_check_text(const char *text)
+/** 检查一段文本的全部 CJK 字符在指定字体中有字形 */
+static void font_check_one(const lv_font_t *font, const char *fname, const char *text)
 {
     if (!text)
         return;
@@ -150,11 +152,79 @@ static void font_check_text(const char *text)
         if (!utf8_cjk(p, &cp))
             continue;
         lv_font_glyph_dsc_t dsc;
-        if (!lv_font_get_glyph_dsc(&dg_font_cn_16, &dsc, (uint32_t)cp, 0)) {
-            printf("  字体缺字形 U+%04X (文本: %s)\n", cp, text);
+        if (!lv_font_get_glyph_dsc(font, &dsc, (uint32_t)cp, 0)) {
+            printf("  字体 %s 缺字形 U+%04X (文本: %s)\n", fname, cp, text);
             dg_fail++;
         }
         p += 2;
+    }
+}
+
+/** 正文 16 档与标题 40 档都要覆盖(40 档只渲染语言表字集,2026-12-12 起纳入检查) */
+static void font_check_text(const char *text)
+{
+    font_check_one(&dg_font_cn_16, "16", text);
+    font_check_one(&dg_font_cn_40, "40", text);
+}
+
+/** 取 UTF-8 串首字符的码位(图标宏只含一个 PUA 字符) */
+static uint32_t utf8_first_cp(const char *s)
+{
+    const unsigned char *p = (const unsigned char *)s;
+    if ((p[0] & 0xE0) == 0xC0)
+        return ((p[0] & 0x1Fu) << 6) | (p[1] & 0x3Fu);
+    if ((p[0] & 0xF0) == 0xE0)
+        return ((p[0] & 0x0Fu) << 12) | ((p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu);
+    if ((p[0] & 0xF8) == 0xF0)
+        return ((p[0] & 0x07u) << 18) | ((p[1] & 0x3Fu) << 12) |
+               ((p[2] & 0x3Fu) << 6) | (p[3] & 0x3Fu);
+    return p[0];
+}
+
+/** 图标字体覆盖:42 个 DG_ICON_* 宏在 32/56 两档都必须有字形 */
+static void icon_font_check(void)
+{
+    static const char *const icons[] = {
+        DG_ICON_ARROW_LEFT, DG_ICON_CAMERA, DG_ICON_CHECK, DG_ICON_CHEVRON_LEFT,
+        DG_ICON_CHEVRON_RIGHT, DG_ICON_CLOCK, DG_ICON_CREDIT_CARD, DG_ICON_DATABASE,
+        DG_ICON_DELETE, DG_ICON_DOWNLOAD, DG_ICON_GLOBE, DG_ICON_INFO,
+        DG_ICON_LINK, DG_ICON_LIST, DG_ICON_LOCK, DG_ICON_MONITOR,
+        DG_ICON_NETWORK, DG_ICON_PLUS, DG_ICON_POWER, DG_ICON_REFRESH,
+        DG_ICON_ROTATE_CCW, DG_ICON_SAVE, DG_ICON_SHIELD, DG_ICON_SMILE,
+        DG_ICON_SUN, DG_ICON_TRASH, DG_ICON_ALERT, DG_ICON_UPLOAD,
+        DG_ICON_USER, DG_ICON_USER_CHECK, DG_ICON_USERS, DG_ICON_WIFI,
+        DG_ICON_X, DG_ICON_TIMER, DG_ICON_SHIELD_CHECK, DG_ICON_SLIDERS,
+        DG_ICON_FINGERPRINT, DG_ICON_SCAN_FACE, DG_ICON_ROUTER, DG_ICON_DOOR_OPEN,
+        DG_ICON_KEY, DG_ICON_USER_PEN,
+    };
+    for (size_t i = 0; i < sizeof(icons) / sizeof(icons[0]); i++) {
+        uint32_t cp = utf8_first_cp(icons[i]);
+        lv_font_glyph_dsc_t dsc;
+        if (!lv_font_get_glyph_dsc(&dg_font_icons_32, &dsc, cp, 0)) {
+            printf("  图标字体 32 缺字形 U+%04X\n", cp);
+            dg_fail++;
+        }
+        if (!lv_font_get_glyph_dsc(&dg_font_icons_56, &dsc, cp, 0)) {
+            printf("  图标字体 56 缺字形 U+%04X\n", cp);
+            dg_fail++;
+        }
+    }
+}
+
+/** 用户姓名可含 Latin-1/Extended-A 与常用标点;三档正文字体都要覆盖 */
+static void latin_font_check(void)
+{
+    static const uint32_t cps[] = { 0x015B /* ś */, 0x0144 /* ń */, 0x0142 /* ł */,
+                                    0x00B7 /* · */, 0x2013 /* – */, 0x2014 /* — */ };
+    const lv_font_t *fonts[] = { &dg_font_cn_16, &dg_font_cn_26, &dg_font_cn_30 };
+    for (size_t f = 0; f < sizeof(fonts) / sizeof(fonts[0]); f++) {
+        for (size_t i = 0; i < sizeof(cps) / sizeof(cps[0]); i++) {
+            lv_font_glyph_dsc_t dsc;
+            if (!lv_font_get_glyph_dsc(fonts[f], &dsc, cps[i], 0)) {
+                printf("  正文字体缺 Latin/标点字形 U+%04X\n", cps[i]);
+                dg_fail++;
+            }
+        }
     }
 }
 
@@ -203,6 +273,8 @@ int main(void)
 
     /* 3. 字体字形覆盖:json 全部键值 + 源码提取键,CJK 字符逐一检查 */
     lv_init();
+    icon_font_check();
+    latin_font_check();
     for (const cJSON *node = zh->child; node; node = node->next) {
         if (!cJSON_IsString(node) || !node->string)
             continue;

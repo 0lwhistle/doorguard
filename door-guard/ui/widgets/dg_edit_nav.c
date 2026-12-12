@@ -58,14 +58,16 @@ void dg_edit_nav_create(lv_obj_t *parent, const dg_edit_nav_ops_t *ops,
 {
     s_ops = ops;
 
-    lv_obj_t *back = dg_btn_create_light(parent, LV_SYMBOL_LEFT, _("返回"));
+    lv_obj_t *back = dg_btn_create_light_lucide(parent, DG_ICON_ARROW_LEFT, _("返回"));
     lv_obj_set_size(back, 150, 64);
+    lv_obj_set_style_radius(back, DG_BTN_RADIUS, 0);
     lv_obj_align(back, LV_ALIGN_TOP_LEFT, DG_PAD, 16);
     lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
 
     if (with_save) {
-        lv_obj_t *save = dg_btn_create(parent, LV_SYMBOL_OK, _("保存"));
+        lv_obj_t *save = dg_btn_create_lucide(parent, DG_ICON_SAVE, _("保存"));
         lv_obj_set_size(save, 150, 64);
+        lv_obj_set_style_radius(save, DG_BTN_RADIUS, 0);
         lv_obj_align(save, LV_ALIGN_TOP_RIGHT, -DG_PAD, 16);
         lv_obj_add_event_cb(save, on_save_btn, LV_EVENT_CLICKED, NULL);
     }

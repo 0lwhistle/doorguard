@@ -8,33 +8,48 @@
 
 #include "lvgl.h"
 #include "types.h"   /* DG_SCREEN_W/H(版式尺寸,2026-09-28 上移至 proto) */
+#include "font/icon_font.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* ---- spec-ui §1 色值 ---- */
-#define DG_COLOR_PRIMARY        0x1E88E5 /**< 主蓝:按钮底/标题栏/选中态 */
-#define DG_COLOR_PRIMARY_DARK   0x1565C0 /**< 按钮按下态 */
+/* ---- spec-ui §1 色值(2026-12-12 Precision Blue 换肤) ---- */
+#define DG_COLOR_PRIMARY        0x2563EB /**< 主蓝:按钮底/标题栏/选中态 */
+#define DG_COLOR_PRIMARY_DARK   0x1D4ED8 /**< 按钮按下态 */
 #define DG_COLOR_BG             0xFFFFFF /**< 页面底色 */
-#define DG_COLOR_BG_LIGHT       0xE3F2FD /**< 卡片/分区底 */
+#define DG_COLOR_BG_LIGHT       0xEFF4FF /**< 卡片/分区底 */
 #define DG_COLOR_TEXT           0x000000 /**< 主文字(2026-09-29 用户拍板:纯黑,原 0x212121 发灰) */
+#define DG_COLOR_TEXT_SUB       0x344054 /**< 次要文字/值(2026-12-12;不回到 50% 灰) */
 #define DG_COLOR_OK             0x2E7D32 /**< 成功(绿) */
 #define DG_COLOR_ERR            0xC62828 /**< 失败(红) */
+#define DG_COLOR_OK_BG          0xE8F5E9 /**< 成功浅底(图标块/提示条) */
+#define DG_COLOR_ERR_BG         0xFEF3F2 /**< 危险浅底(图标块/提示条) */
 #define DG_COLOR_ERR_DARK       0x8E0000 /**< 失败红按下态(删除类按钮) */
 #define DG_COLOR_WARN           0xF9A825 /**< 脸框黄(检测中) */
 #define DG_COLOR_SCRIM          0x000000 /**< 推流/照片上的文字衬底(半透明黑) */
+#define DG_COLOR_BORDER         0xE4E7EC /**< 行/卡片描边 */
+#define DG_COLOR_SURFACE        0xF7F9FC /**< 次级表面(列表/分区底) */
+#define DG_COLOR_CHEV           0x98A2B3 /**< 箭头/占位符号 */
+#define DG_COLOR_ICON_BG        0xEFF4FF /**< 图标容器底 */
 
-#define DG_COLOR_PRIM(c)  lv_color_hex(DG_COLOR_PRIMARY)
-#define DG_COLOR_DARKC(c) lv_color_hex(DG_COLOR_PRIMARY_DARK)
-#define DG_COL_BG()       lv_color_hex(DG_COLOR_BG)
-#define DG_COL_BG_LIGHT() lv_color_hex(DG_COLOR_BG_LIGHT)
-#define DG_COL_TEXT()     lv_color_hex(DG_COLOR_TEXT)
-#define DG_COL_OK()       lv_color_hex(DG_COLOR_OK)
-#define DG_COL_ERR()      lv_color_hex(DG_COLOR_ERR)
-#define DG_COL_ERR_DARK() lv_color_hex(DG_COLOR_ERR_DARK)
-#define DG_COL_WARN()     lv_color_hex(DG_COLOR_WARN)
-#define DG_COL_SCRIM()    lv_color_hex(DG_COLOR_SCRIM)
+#define DG_COLOR_PRIM(c)     lv_color_hex(DG_COLOR_PRIMARY)
+#define DG_COLOR_DARKC(c)    lv_color_hex(DG_COLOR_PRIMARY_DARK)
+#define DG_COL_BG()          lv_color_hex(DG_COLOR_BG)
+#define DG_COL_BG_LIGHT()    lv_color_hex(DG_COLOR_BG_LIGHT)
+#define DG_COL_TEXT()        lv_color_hex(DG_COLOR_TEXT)
+#define DG_COL_TEXT_SUB()    lv_color_hex(DG_COLOR_TEXT_SUB)
+#define DG_COL_OK()          lv_color_hex(DG_COLOR_OK)
+#define DG_COL_ERR()         lv_color_hex(DG_COLOR_ERR)
+#define DG_COL_OK_BG()       lv_color_hex(DG_COLOR_OK_BG)
+#define DG_COL_ERR_BG()      lv_color_hex(DG_COLOR_ERR_BG)
+#define DG_COL_ERR_DARK()    lv_color_hex(DG_COLOR_ERR_DARK)
+#define DG_COL_WARN()        lv_color_hex(DG_COLOR_WARN)
+#define DG_COL_SCRIM()       lv_color_hex(DG_COLOR_SCRIM)
+#define DG_COL_BORDER()      lv_color_hex(DG_COLOR_BORDER)
+#define DG_COL_SURFACE()     lv_color_hex(DG_COLOR_SURFACE)
+#define DG_COL_CHEV()        lv_color_hex(DG_COLOR_CHEV)
+#define DG_COL_ICON_BG()     lv_color_hex(DG_COLOR_ICON_BG)
 
 /* ---- 层次感 token(2026-09-22 用户反馈:控件层级靠透明度/暗化/半透明白边)
  * 用法:卡片与浮层 = DG_COL_BG_LIGHT 底 + 白色半透明描边;推流上的文字 =
@@ -53,11 +68,13 @@ extern "C" {
 /* ---- 版式(720×1280 竖屏;DG_SCREEN_W/H 已上移 proto/types.h,
  * display 模块要用,不该反向依赖本头) ---- */
 #define DG_BTN_H      96   /**< 主按钮高度(触摸友好) */
+#define DG_ROW_H      96   /**< 列表/设置行高度(设备管理 10 行 ×96 = 960) */
 #define DG_RADIUS     12
+#define DG_RADIUS_CARD  24   /**< 卡片圆角(第三批起) */
+#define DG_BTN_RADIUS   18   /**< 主按钮圆角(第三批起) */
+#define DG_ROW_PAD_HOR  24   /**< 行内左右边距(第三批起) */
 #define DG_PAD        16
 /* 布局魔数收编(C6-8):值列/头像/状态 chip 的偏移原散在各页,改布局要点名 */
-#define DG_VALUE_X      190  /**< 设置页「值」列 x 偏移(标签列右侧) */
-#define DG_FACE_THUMB_X (-282) /**< 编辑页人脸缩略图右对齐偏移 */
 #define DG_NET_IP_X     (-DG_PAD - 65) /**< 主页网络/IP chip 右上偏移 */
 
 /** 中文界面字体(由 ui/font/gen.sh 生成,覆盖 lang 目录 json 全部字符)。

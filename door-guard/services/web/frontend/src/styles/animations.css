@@ -1,13 +1,14 @@
 /*
  * animations.css — 动效关键帧与通用动画类
  *
- * 纪律:只动 transform/opacity(合成器友好,ARM 板子的浏览器也不掉帧);
- * 全局尊重 prefers-reduced-motion(无障碍,也在低端设备上省电)。
+ * 纪律：只动 transform/opacity（合成器友好，ARM 板子的浏览器也不掉帧）；
+ * 进场用 ease-out，出场更快；prefers-reduced-motion 下保留透明度过渡、
+ * 去掉位移，而不是把一切压成 0.001ms。
  */
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -22,66 +23,9 @@
     opacity: 1;
   }
 }
-@keyframes slide-in-left {
-  from {
-    opacity: 0;
-    transform: translateX(-14px);
-  }
+@keyframes spin {
   to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateX(24px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes toast-out {
-  to {
-    opacity: 0;
-    transform: translateX(24px) scale(0.96);
-  }
-}
-@keyframes ring {
-  0% {
-    transform: scale(0.7);
-    opacity: 0.9;
-  }
-  100% {
-    transform: scale(1.7);
-    opacity: 0;
-  }
-}
-@keyframes blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-@keyframes flow {
-  0%,
-  100% {
-    background-position: 0 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-}
-@keyframes scan {
-  0% {
-    top: -40px;
-  }
-  100% {
-    top: 100%;
+    transform: rotate(360deg);
   }
 }
 @keyframes shake {
@@ -90,64 +34,73 @@
     transform: translateX(0);
   }
   20% {
-    transform: translateX(-8px);
+    transform: translateX(-6px);
   }
   40% {
-    transform: translateX(8px);
+    transform: translateX(6px);
   }
   60% {
-    transform: translateX(-5px);
+    transform: translateX(-4px);
   }
   80% {
-    transform: translateX(5px);
+    transform: translateX(4px);
   }
 }
-@keyframes ripple {
-  to {
-    transform: scale(2.6);
-    opacity: 0;
+@keyframes soft-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
   }
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
+  50% {
+    opacity: 1;
   }
 }
 
 /* 通用动画类 */
 .anim-rise {
-  animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  animation: rise var(--dur-enter) var(--ease-out) both;
 }
 .anim-fade {
-  animation: fade-in 0.3s both;
+  animation: fade-in 200ms var(--ease-out) both;
 }
 .anim-shake {
-  animation: shake 0.4s;
+  animation: shake 360ms var(--ease-in-out);
 }
 
-/* 路由切换的过渡(App.vue 里用 <transition name="view">) */
+/* 路由切换的过渡（AppShell 里用 <transition name="view">） */
 .view-enter-active {
   transition:
-    opacity 0.24s ease,
-    transform 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
+    opacity 160ms var(--ease-out),
+    transform 160ms var(--ease-out);
 }
 .view-leave-active {
-  transition: opacity 0.12s ease;
+  transition: opacity 100ms var(--ease-out);
 }
 .view-enter-from {
   opacity: 0;
-  transform: translateY(10px);
+  transform: translateY(4px);
 }
 .view-leave-to {
   opacity: 0;
 }
 
+/* Reduce motion：更少更温柔——保留淡入淡出，去掉位移与循环 */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
+  .anim-rise {
+    animation: fade-in 180ms both;
+  }
+  .anim-shake {
+    animation: none;
+  }
+  .view-enter-active,
+  .view-leave-active {
+    transition: opacity 160ms;
+  }
+  .view-enter-from,
+  .view-leave-to {
+    transform: none;
+  }
+  .soft-pulse {
+    animation: none;
   }
 }

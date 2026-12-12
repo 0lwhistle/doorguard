@@ -66,16 +66,18 @@ static lv_obj_t *base_create(lv_color_t accent)
     lv_obj_t *card = lv_obj_create(mask);
     lv_obj_set_size(card, 560, LV_SIZE_CONTENT);
     lv_obj_center(card);
-    lv_obj_set_style_radius(card, DG_RADIUS * 2, 0);
+    lv_obj_set_style_radius(card, DG_RADIUS_CARD, 0);
     lv_obj_set_style_bg_color(card, DG_COL_BG(), 0);
-    /* 描边 3px(原 6px 喧宾夺主):卡片本身浮在暗遮罩上已有层次,彩色描边
-     * 只做状态点缀(成功绿/失败红/输入蓝) */
-    lv_obj_set_style_border_width(card, 3, 0);
-    lv_obj_set_style_border_color(card, accent, 0);
+    /* 1px 中性描边(第三批):彩色点缀交给结果图标块,卡片本身只做浮层 */
+    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_border_color(card, DG_COL_BORDER(), 0);
     lv_obj_set_style_pad_all(card, 24, 0);
     lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(card, 16, 0);
+    (void)accent;
 
     s_popup = mask;
     return card;
@@ -93,15 +95,24 @@ static lv_obj_t *msg_create(lv_obj_t *card, const char *text)
     return lbl;
 }
 
-static lv_obj_t *icon_create(lv_obj_t *card, const char *sym, lv_color_t color)
+/* 结果图标块:104×104 圆角 28 浅底块,Lucide 56 图标靠 padding 居中,
+ * 不新增对象 */
+static lv_obj_t *icon_create(lv_obj_t *card, const char *icon, lv_color_t fg,
+                             lv_color_t bg)
 {
-    lv_obj_t *icon = lv_label_create(card);
-    lv_label_set_text(icon, sym);
-    lv_obj_set_style_text_color(icon, color, 0);
-    lv_obj_set_style_text_font(icon, &lv_font_montserrat_48, 0);  /* 大符号 */
-    lv_obj_set_style_text_align(icon, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_width(icon, LV_PCT(100));
-    return icon;
+    lv_obj_t *box = lv_label_create(card);
+    lv_label_set_text(box, icon);
+    lv_obj_set_size(box, 104, 104);
+    lv_obj_set_style_radius(box, 28, 0);
+    lv_obj_set_style_bg_color(box, bg, 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_text_color(box, fg, 0);
+    lv_obj_set_style_text_font(box, DG_FONT_ICON_LG, 0);
+    lv_obj_set_style_text_align(box, LV_TEXT_ALIGN_CENTER, 0);
+    lv_coord_t lh = lv_font_get_line_height(DG_FONT_ICON_LG);
+    lv_obj_set_style_pad_top(box, (104 - lh) / 2, 0);
+    lv_obj_set_style_pad_bottom(box, (104 - lh) / 2, 0);
+    return box;
 }
 
 /* ---- 结果弹窗(成功/失败共用) ---- */
@@ -120,12 +131,12 @@ static void result_timer_cb(lv_timer_t *t)
     s_result.on_close = NULL;            /* 已送达:防后续 close_internal 二次投递 */
 }
 
-static void result_popup(const char *text, const char *sym, lv_color_t color,
-                         const char *level, uint32_t timeout_ms,
+static void result_popup(const char *text, const char *icon, lv_color_t fg,
+                         lv_color_t bg, const char *level, uint32_t timeout_ms,
                          void (*on_close)(void *), void *ud)
 {
-    lv_obj_t *card = base_create(color);
-    icon_create(card, sym, color);
+    lv_obj_t *card = base_create(fg);
+    icon_create(card, icon, fg, bg);
     msg_create(card, text);
     s_result.on_close = on_close;
     s_result.ud = ud;
@@ -139,13 +150,15 @@ static void result_popup(const char *text, const char *sym, lv_color_t color,
 void dg_popup_success(const char *text, uint32_t timeout_ms,
                       void (*on_close)(void *), void *ud)
 {
-    result_popup(text, LV_SYMBOL_OK, DG_COL_OK(), "success", timeout_ms, on_close, ud);
+    result_popup(text, DG_ICON_CHECK, DG_COL_OK(), DG_COL_OK_BG(), "success",
+                 timeout_ms, on_close, ud);
 }
 
 void dg_popup_fail(const char *text, uint32_t timeout_ms,
                    void (*on_close)(void *), void *ud)
 {
-    result_popup(text, LV_SYMBOL_CLOSE, DG_COL_ERR(), "fail", timeout_ms, on_close, ud);
+    result_popup(text, DG_ICON_X, DG_COL_ERR(), DG_COL_ERR_BG(), "fail",
+                 timeout_ms, on_close, ud);
 }
 
 /* ---- 输入弹窗 ---- */
@@ -325,8 +338,11 @@ void dg_popup_input(const dg_popup_input_cfg_t *cfg)
         return;
 
     lv_obj_t *card = base_create(DG_COLOR_PRIM());
-    /* 输入弹窗要放下键盘(数字 4 行 / 字母 4 行 + 页脚),卡片放宽到 660 */
+    /* 输入弹窗要放下键盘(数字 4 行 / 字母 4 行 + 页脚),卡片放宽到 660。
+     * 描边由 3px 改 1px 后内宽多出 4px;pad 24→26 抵消,键位坐标保持
+     * 与改版前逐像素一致(方案 §4.8:键位坐标不能动) */
     lv_obj_set_width(card, 660);
+    lv_obj_set_style_pad_all(card, 26, 0);
     s_input.validate = cfg->validate;
     s_input.format = cfg->format;
     s_input.on_confirm = cfg->on_confirm;
@@ -351,13 +367,13 @@ void dg_popup_input(const dg_popup_input_cfg_t *cfg)
                                cfg->max_len ? cfg->max_len : INPUT_BUF_MAX - 1);
     lv_obj_set_style_text_font(s_input.ta, DG_FONT_CN, 0);
     lv_obj_set_style_text_color(s_input.ta, DG_COL_TEXT(), 0);
-    /* 输入框本体:白底蓝框。产品不初始化 lv_theme,textarea 默认无样式,
-     * 此前就是「无框浮字」;框出来输入区在哪一目了然 */
+    /* 输入框本体:白底蓝框。默认主题会自动套样式(2026-12-12 实测),
+     * 这里仍显式设全套,避免主题版本变化改观感 */
     lv_obj_set_style_bg_color(s_input.ta, DG_COL_BG(), 0);
     lv_obj_set_style_bg_opa(s_input.ta, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_input.ta, 2, 0);
     lv_obj_set_style_border_color(s_input.ta, DG_COLOR_PRIM(), 0);
-    lv_obj_set_style_radius(s_input.ta, DG_RADIUS, 0);
+    lv_obj_set_style_radius(s_input.ta, 16, 0);
     lv_obj_set_style_pad_hor(s_input.ta, 16, 0);
     lv_obj_set_style_pad_ver(s_input.ta, 12, 0);
     /* 光标:主蓝块 + 反白字符。无主题时 LV_PART_CURSOR 零样式 = 画出透明矩形
@@ -390,7 +406,8 @@ void dg_popup_input(const dg_popup_input_cfg_t *cfg)
     };
     dg_kbd_create(card, cfg->start_alpha, &ops);
 
-    lv_obj_t *cancel = dg_btn_create_light(card, NULL, _("取消"));
+    lv_obj_t *cancel = dg_btn_create_light_lucide(card, DG_ICON_X, _("取消"));
+    lv_obj_set_style_radius(cancel, DG_BTN_RADIUS, 0);
     lv_obj_add_event_cb(cancel, input_cancel_click, LV_EVENT_CLICKED, cfg->on_cancel);
     DG_LOGI("[POPUP]", "input: %s", cfg->title);
 }
@@ -403,7 +420,7 @@ typedef struct {
     void (*on_confirm)(void *, uint32_t);
     void (*on_cancel)(void *);
     void *ud;
-    lv_obj_t *sym[MULTI_MAX];            /* 勾选标记(LV_SYMBOL_OK,隐藏=未选) */
+    lv_obj_t *sym[MULTI_MAX];            /* 勾选标记(Lucide 对勾,空框=未选) */
     bool    checked[MULTI_MAX];
     bool    enabled[MULTI_MAX];
     int     cnt;
@@ -411,16 +428,31 @@ typedef struct {
 
 static multi_ctx_t s_multi;
 
+static void multi_sym_apply(int idx)
+{
+    lv_obj_t *sym = s_multi.sym[idx];
+    if (!sym)
+        return;
+    if (s_multi.checked[idx]) {
+        lv_label_set_text(sym, DG_ICON_CHECK);
+        lv_obj_set_style_bg_color(sym, DG_COLOR_PRIM(), 0);
+        lv_obj_set_style_border_width(sym, 0, 0);
+        lv_obj_set_style_text_color(sym, DG_COL_BG(), 0);
+    } else {
+        lv_label_set_text(sym, "");
+        lv_obj_set_style_bg_color(sym, DG_COL_BG(), 0);
+        lv_obj_set_style_border_width(sym, 2, 0);
+        lv_obj_set_style_text_color(sym, DG_COL_CHEV(), 0);
+    }
+}
+
 static void multi_toggle(lv_event_t *e)
 {
     const int idx = (int)(intptr_t)lv_event_get_user_data(e);
     if (idx < 0 || idx >= s_multi.cnt || !s_multi.enabled[idx])
         return;
     s_multi.checked[idx] = !s_multi.checked[idx];
-    if (s_multi.sym[idx])
-        lv_obj_clear_flag(s_multi.sym[idx], LV_OBJ_FLAG_HIDDEN);
-    if (!s_multi.checked[idx] && s_multi.sym[idx])
-        lv_obj_add_flag(s_multi.sym[idx], LV_OBJ_FLAG_HIDDEN);
+    multi_sym_apply(idx);
 }
 
 static void multi_confirm_click(lv_event_t *e)
@@ -464,11 +496,14 @@ void dg_popup_multi(const dg_popup_multi_cfg_t *cfg)
         s_multi.enabled[i] = cfg->enabled[i];
         s_multi.sym[i] = NULL;
 
-        /* 行容器:勾选标记 + 文本;可点项整行响应,未启用项灰显不可点。
-         * 容器自身不可滚(卡片才是滚动主体?卡片也不滚——项数 ≤8,竖屏
-         * 高度足够;行高按 DG_FONT_CN 撑开) */
-        lv_obj_t *row = dg_btn_create_light(card, NULL, cfg->items[i]);
-        lv_obj_set_size(row, LV_PCT(100), 76);
+        /* 行容器:白底描边 88 高;内容行左对齐到 x=72,左侧 40×40 复选框。
+         * 未启用项:文字转 CHEV 色、底转 SURFACE、不可点 */
+        lv_obj_t *row = dg_btn_create_outline_lucide(card, NULL, cfg->items[i]);
+        lv_obj_set_size(row, LV_PCT(100), 88);
+        lv_obj_set_style_radius(row, 16, 0);
+        lv_obj_t *cr = lv_obj_get_child(row, 0);
+        if (cr)
+            lv_obj_align(cr, LV_ALIGN_LEFT_MID, 72, 0);
         if (cfg->enabled[i]) {
             /* 行号必须走事件 user_data:lv_event_get_user_data() 取的是注册
              * 回调时传入的指针,不是 lv_obj_set_user_data() 的控件数据。
@@ -477,21 +512,28 @@ void dg_popup_multi(const dg_popup_multi_cfg_t *cfg)
                                 (void *)(intptr_t)i);
         } else {
             lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_set_style_text_opa(row, DG_OPA_TEXT_DIM, 0);
+            lv_obj_set_style_bg_color(row, DG_COL_SURFACE(), 0);
+            if (cr) {
+                uint32_t n = lv_obj_get_child_cnt(cr);
+                lv_obj_t *txt = n > 0 ? lv_obj_get_child(cr, n - 1) : NULL;
+                if (txt)
+                    lv_obj_set_style_text_color(txt, DG_COL_CHEV(), 0);
+            }
         }
 
-        /* 勾选标记:行内容文本左侧的独立 label(dg_btn 文本在内容行容器里,
-         * 直接改其文本会破坏轻量按钮语义,这里另立一个浮层 label) */
+        /* 勾选标记:同一个 label 对象做 40×40 复选框,未选也要显示空框 */
         lv_obj_t *sym = lv_label_create(row);
-        lv_label_set_text(sym, LV_SYMBOL_OK);
-        /* 全局默认字体 dg_font_cn_16 只含 ASCII+汉字,不含 LVGL 符号字形;
-         * 勾选标记须显式挂 montserrat,否则渲染成缺字方框(同 dg_btn 图标槽) */
-        lv_obj_set_style_text_font(sym, &lv_font_montserrat_28, 0);
-        lv_obj_set_style_text_color(sym, DG_COL_OK(), 0);
-        lv_obj_align(sym, LV_ALIGN_LEFT_MID, 20, 0);
-        if (!cfg->checked[i])
-            lv_obj_add_flag(sym, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_size(sym, 40, 40);
+        lv_obj_set_style_radius(sym, 8, 0);
+        lv_obj_set_style_bg_opa(sym, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_color(sym, DG_COL_CHEV(), 0);
+        lv_obj_set_style_text_font(sym, DG_FONT_ICON, 0);
+        lv_obj_set_style_text_align(sym, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_pad_top(sym,
+            (40 - lv_font_get_line_height(DG_FONT_ICON)) / 2, 0);
+        lv_obj_align(sym, LV_ALIGN_LEFT_MID, 16, 0);
         s_multi.sym[i] = sym;
+        multi_sym_apply(i);
     }
 
     lv_obj_t *ops = lv_obj_create(card);
@@ -502,11 +544,13 @@ void dg_popup_multi(const dg_popup_multi_cfg_t *cfg)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(ops, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t *ok = dg_btn_create(ops, LV_SYMBOL_OK, _("确定"));
+    lv_obj_t *ok = dg_btn_create_lucide(ops, DG_ICON_CHECK, _("确定"));
     lv_obj_set_size(ok, 200, 80);
+    lv_obj_set_style_radius(ok, DG_BTN_RADIUS, 0);
     lv_obj_add_event_cb(ok, multi_confirm_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *cancel = dg_btn_create_light(ops, NULL, _("取消"));
+    lv_obj_t *cancel = dg_btn_create_light_lucide(ops, NULL, _("取消"));
     lv_obj_set_size(cancel, 200, 80);
+    lv_obj_set_style_radius(cancel, DG_BTN_RADIUS, 0);
     lv_obj_add_event_cb(cancel, multi_cancel_click, LV_EVENT_CLICKED,
                         cfg->on_cancel);
     DG_LOGI("[POPUP]", "multi: %s (%d 项)", cfg->title, cfg->cnt);
@@ -561,14 +605,17 @@ void dg_popup_choice_ex(const char *title, const char *const *options, int cnt,
 
     for (int i = 0; i < cnt; i++) {
         /* red_mask 置位的选项 = 破坏性动作(删除/清除),红底白字标示 */
-        lv_obj_t *btn = (red_mask & (1u << i)) ? dg_btn_create_danger(card, NULL, options[i])
-                                               : dg_btn_create(card, NULL, options[i]);
+        lv_obj_t *btn = (red_mask & (1u << i))
+                            ? dg_btn_create_danger_lucide(card, NULL, options[i])
+                            : dg_btn_create_outline_lucide(card, NULL, options[i]);
+        lv_obj_set_style_radius(btn, DG_BTN_RADIUS, 0);
         lv_obj_set_user_data(btn, (void *)(intptr_t)i);
         lv_obj_add_event_cb(btn, choice_pick, LV_EVENT_CLICKED, NULL);
     }
     /* 取消按钮:此前 on_cancel 回调存了却没有任何入口能触发——
      * 用户点错必须硬着头皮选一项,没有反悔权(2026-09-21 用户反馈) */
-    lv_obj_t *cancel = dg_btn_create_light(card, NULL, _("取消"));
+    lv_obj_t *cancel = dg_btn_create_light_lucide(card, NULL, _("取消"));
+    lv_obj_set_style_radius(cancel, DG_BTN_RADIUS, 0);
     lv_obj_add_event_cb(cancel, choice_cancel_click, LV_EVENT_CLICKED,
                         s_choice.on_cancel);
     DG_LOGI("[POPUP]", "choice: %s (%d 项, red=%#x)", title, cnt, red_mask);
@@ -623,12 +670,14 @@ void dg_popup_detail(const char *title, const char *body, bool danger,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(ops, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t *ok = danger ? dg_btn_create_danger(ops, LV_SYMBOL_OK, _("确定"))
-                          : dg_btn_create(ops, LV_SYMBOL_OK, _("确定"));
+    lv_obj_t *ok = danger ? dg_btn_create_danger_lucide(ops, DG_ICON_CHECK, _("确定"))
+                          : dg_btn_create_lucide(ops, DG_ICON_CHECK, _("确定"));
     lv_obj_set_size(ok, 200, 80);
+    lv_obj_set_style_radius(ok, DG_BTN_RADIUS, 0);
     lv_obj_add_event_cb(ok, detail_ok_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *cancel = dg_btn_create_light(ops, NULL, _("取消"));
+    lv_obj_t *cancel = dg_btn_create_light_lucide(ops, NULL, _("取消"));
     lv_obj_set_size(cancel, 200, 80);
+    lv_obj_set_style_radius(cancel, DG_BTN_RADIUS, 0);
     lv_obj_add_event_cb(cancel, detail_cancel_click, LV_EVENT_CLICKED, NULL);
     DG_LOGI("[POPUP]", "detail: %s", title);
 }

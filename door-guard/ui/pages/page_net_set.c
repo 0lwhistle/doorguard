@@ -7,6 +7,9 @@
  *
  * 注意:本环境可能没有 DHCP 服务器(纯静态网线直连),切回 DHCP 会拿不到
  * 地址导致失联——选择静态/DHCP 时不立即应用,攒到「应用」一次下发。
+ *
+ * 2026-12-12 Precision Blue 版面:单卡片六行(96 高),WiFi 行随网卡族
+ * 显隐时卡片高度在 480/576 之间切换,提示跟在卡片下方 20px。
  */
 #include "page_net_set.h"
 #include "cfg.h"
@@ -20,6 +23,7 @@
 #include "widgets/dg_btn.h"
 #include "widgets/dg_edit_nav.h"
 #include "widgets/dg_popup.h"
+#include "widgets/dg_row.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -30,8 +34,10 @@ static char s_net_if[8];                       /* 网卡族:auto/eth/wifi(2026-1
 static char s_ip[16], s_mask[16], s_gw[16];
 static bool s_busy;                            /* 应用进行中 */
 
-static lv_obj_t *s_val_mode, *s_val_if, *s_val_ip, *s_val_mask, *s_val_gw;
+static lv_obj_t *s_card;                       /* 六行卡片 */
+static lv_obj_t *s_row_mode, *s_row_if, *s_row_ip, *s_row_mask, *s_row_gw;
 static lv_obj_t *s_row_wifi;                   /* WiFi 设置入口行(按族显隐) */
+static lv_obj_t *s_hint;                       /* 卡片下方提示 */
 static lv_obj_t *s_btn_apply;
 
 /* ---- 点分地址校验(UI 侧初检;最终以 net_cfg_validate 为准)----
@@ -142,29 +148,52 @@ static bool is_dirty(void)
     return false;
 }
 
+/* 动态把最后可见行改为无底边;恢复时补回行分隔线 */
+static void row_set_last(lv_obj_t *row, bool last)
+{
+    if (!row)
+        return;
+    if (last) {
+        dg_row_set_last(row);
+        return;
+    }
+    lv_obj_set_style_border_width(row, 1, 0);
+    lv_obj_set_style_pad_bottom(row, 1, 0);
+}
+
 static void refresh_rows(void)
 {
-    if (!s_val_mode)
+    if (!s_row_mode)
         return;
-    lv_label_set_text(s_val_mode, s_is_static ? _("静态地址") : _("DHCP 自动获取"));
-    lv_label_set_text(s_val_if,
-                      strcmp(s_net_if, "eth") == 0 ? _("有线网口")
-                      : (strcmp(s_net_if, "wifi") == 0 ? _("WiFi")
-                                                       : _("自动")));
-    lv_label_set_text(s_val_ip, s_is_static ? (s_ip[0] ? s_ip : _("无"))
-                                            : _("自动获取"));
-    lv_label_set_text(s_val_mask, s_is_static ? (s_mask[0] ? s_mask : _("无"))
-                                              : _("自动获取"));
-    lv_label_set_text(s_val_gw, s_is_static ? (s_gw[0] ? s_gw : _("无"))
-                                            : _("自动获取"));
+    dg_row_set_value(s_row_mode,
+                     s_is_static ? _("静态地址") : _("DHCP 自动获取"));
+    dg_row_set_value(s_row_if,
+                     strcmp(s_net_if, "eth") == 0 ? _("有线网口")
+                     : (strcmp(s_net_if, "wifi") == 0 ? _("WiFi")
+                                                      : _("自动")));
+    dg_row_set_value(s_row_ip, s_is_static ? (s_ip[0] ? s_ip : _("无"))
+                                           : _("自动获取"));
+    dg_row_set_value(s_row_mask, s_is_static ? (s_mask[0] ? s_mask : _("无"))
+                                             : _("自动获取"));
+    dg_row_set_value(s_row_gw, s_is_static ? (s_gw[0] ? s_gw : _("无"))
+                                           : _("自动获取"));
     /* WiFi 设置入口只在 WiFi/自动族出现(2026-12-12 用户要求):选了有线
      * 网口还摆着 WiFi 管理入口,语义上自相矛盾。跟随网卡选择即时显隐。 */
+    const bool wifi_visible = strcmp(s_net_if, "eth") != 0;
     if (s_row_wifi) {
-        if (strcmp(s_net_if, "eth") == 0)
-            lv_obj_add_flag(s_row_wifi, LV_OBJ_FLAG_HIDDEN);
-        else
+        if (wifi_visible)
             lv_obj_clear_flag(s_row_wifi, LV_OBJ_FLAG_HIDDEN);
+        else
+            lv_obj_add_flag(s_row_wifi, LV_OBJ_FLAG_HIDDEN);
     }
+    /* 卡片底边落在网关行或 WiFi 行;提示始终距卡片底 20px */
+    const lv_coord_t card_h = wifi_visible ? 576 : 480;
+    if (s_card)
+        lv_obj_set_height(s_card, card_h);
+    if (s_hint)
+        lv_obj_align(s_hint, LV_ALIGN_TOP_MID, 0, 96 + card_h + 20);
+    row_set_last(s_row_gw, !wifi_visible);
+    row_set_last(s_row_wifi, wifi_visible);
 }
 
 /* ---- 网卡选择行(2026-12-12):显式指定配置目标,从源头避免选口歧义 ---- */
@@ -334,28 +363,13 @@ void page_net_set_on_result(bool ok, int err, const char *ip)
 
 /* ---- 装配 ---- */
 
-/* 行:浅底按钮,标示左对齐,右侧「当前值」黑字(按下蓝底时随标题转白) */
-static lv_obj_t *row_create(lv_obj_t *parent, const char *title,
-                            lv_obj_t **val_out)
+static lv_obj_t *row_add(lv_obj_t *card, const char *icon, const char *label,
+                         int32_t y, lv_event_cb_t cb)
 {
-    lv_obj_t *row = dg_btn_create_light(parent, NULL, title);
-    lv_obj_set_size(row, DG_SCREEN_W - 2 * DG_PAD, 96);
-    if (val_out)                     /* 纯入口行(WiFi 设置)不需要值标签 */
-        *val_out = NULL;
-    /* 标示左对齐(2026-09-30 用户要求):dg_btn 的内容行默认整行居中,改靠左 */
-    lv_obj_t *inner = lv_obj_get_child(row, 0);
-    lv_obj_align(inner, LV_ALIGN_LEFT_MID, DG_PAD, 0);
-    /* 值必须挂在 btn 上:内容行是 flex 容器,子对象会被流式布局摆到标题旁,
-     * lv_obj_align 被无视;作为 btn 的直接子对象才能右贴边。纯入口行
-     * (val_out=NULL,如 WiFi 设置)不建值标签,否则会露出默认文本 "Text" */
-    if (val_out) {
-        lv_obj_t *val = lv_label_create(row);
-        lv_obj_set_style_text_font(val, DG_FONT_CN, 0);
-        lv_obj_set_style_text_color(val, DG_COL_TEXT(), 0);
-        lv_obj_set_style_text_color(val, DG_COL_BG(), LV_STATE_PRESSED);
-        lv_obj_align(val, LV_ALIGN_RIGHT_MID, -12, 0);
-        *val_out = val;
-    }
+    const dg_row_cfg_t cfg = { .icon = icon, .label = label };
+    lv_obj_t *row = dg_row_create(card, &cfg, y);
+    if (cb)
+        dg_row_add_cb(row, cb, NULL);
     return row;
 }
 
@@ -365,10 +379,15 @@ void page_net_set_create(lv_obj_t *parent)
     lv_obj_set_style_bg_color(parent, DG_COL_BG(), 0);
     lv_obj_set_style_bg_opa(parent, LV_OPA_COVER, 0);
 
+    const lv_coord_t line_title = lv_font_get_line_height(DG_FONT_TITLE);
     lv_obj_t *title = lv_label_create(parent);
     lv_label_set_text(title, _("网络配置"));
     lv_obj_set_style_text_font(title, DG_FONT_TITLE, 0);
     lv_obj_set_style_text_color(title, DG_COL_TEXT(), 0);
+    lv_obj_set_width(title, 380);
+    lv_obj_set_height(title, line_title);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 24);
 
     /* 统一编辑导航:左上返回(带未保存确认);保存退出=发出应用请求 */
@@ -376,45 +395,33 @@ void page_net_set_create(lv_obj_t *parent)
                                            .save = apply_cfg };
     dg_edit_nav_create(parent, &ops, false);
 
-    /* 行:接入方式 / 网卡选择 / IP / 掩码 / 网关(状态行已移除,行体上移补位) */
-    lv_obj_t *r = row_create(parent, _("接入方式"), &s_val_mode);
-    (void)r;
-    lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110);
-    lv_obj_add_event_cb(r, on_mode, LV_EVENT_CLICKED, NULL);
+    /* 六行单卡片:接入方式 / 网卡选择 / IP / 掩码 / 网关 / WiFi 设置 */
+    s_card = dg_row_card_create(parent, 96, 576);
+    s_row_mode = row_add(s_card, DG_ICON_NETWORK, _("接入方式"), 0, on_mode);
+    s_row_if = row_add(s_card, DG_ICON_ROUTER, _("网卡选择"), DG_ROW_H, on_if);
+    s_row_ip = row_add(s_card, DG_ICON_GLOBE, _("IP 地址"), 2 * DG_ROW_H, on_ip);
+    s_row_mask = row_add(s_card, DG_ICON_NETWORK, _("子网掩码"),
+                         3 * DG_ROW_H, on_mask);
+    s_row_gw = row_add(s_card, DG_ICON_ROUTER, _("网关"),
+                       4 * DG_ROW_H, on_gw);
+    s_row_wifi = row_add(s_card, DG_ICON_WIFI, _("WiFi 设置"),
+                         5 * DG_ROW_H, on_wifi_entry);
 
-    r = row_create(parent, _("网卡选择"), &s_val_if);
-    lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 108);
-    lv_obj_add_event_cb(r, on_if, LV_EVENT_CLICKED, NULL);
-
-    r = row_create(parent, _("IP 地址"), &s_val_ip);
-    lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 2 * 108);
-    lv_obj_add_event_cb(r, on_ip, LV_EVENT_CLICKED, NULL);
-
-    r = row_create(parent, _("子网掩码"), &s_val_mask);
-    lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 3 * 108);
-    lv_obj_add_event_cb(r, on_mask, LV_EVENT_CLICKED, NULL);
-
-    r = row_create(parent, _("网关"), &s_val_gw);
-    lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 4 * 108);
-    lv_obj_add_event_cb(r, on_gw, LV_EVENT_CLICKED, NULL);
-
-    /* WiFi 设置入口:仅 WiFi/自动族显示(有线族隐藏,见 refresh_rows) */
-    s_row_wifi = r = row_create(parent, _("WiFi 设置"), NULL);
-    lv_obj_align(r, LV_ALIGN_TOP_MID, 0, 110 + 5 * 108);
-    lv_obj_add_event_cb(r, on_wifi_entry, LV_EVENT_CLICKED, NULL);
-
-    /* 右上「应用配置」 */
-    s_btn_apply = dg_btn_create(parent, LV_SYMBOL_OK, _("应用配置"));
-    lv_obj_set_size(s_btn_apply, 150, 64);
+    /* 右上「应用」:190 宽给英文译文留位置 */
+    s_btn_apply = dg_btn_create_lucide(parent, DG_ICON_CHECK, _("应用配置"));
+    lv_obj_set_size(s_btn_apply, 190, 64);
+    lv_obj_set_style_radius(s_btn_apply, DG_BTN_RADIUS, 0);
     lv_obj_align(s_btn_apply, LV_ALIGN_TOP_RIGHT, -DG_PAD, 16);
     lv_obj_add_event_cb(s_btn_apply, on_apply, LV_EVENT_CLICKED, NULL);
 
-    lv_obj_t *hint = lv_label_create(parent);
-    lv_label_set_text(hint, _("静态地址应用后,上位机请改用新地址访问"));
-    lv_obj_set_style_text_font(hint, DG_FONT_SUB, 0);
-    lv_obj_set_style_text_color(hint, DG_COL_TEXT(), 0);
-    lv_obj_set_style_text_opa(hint, DG_OPA_TEXT_DIM, 0);
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -24);
+    /* 提示:限宽 688 居中换行(英文整句约 837px,不限宽会出屏) */
+    s_hint = lv_label_create(parent);
+    lv_label_set_text(s_hint, _("静态地址应用后,上位机请改用新地址访问"));
+    lv_obj_set_style_text_font(s_hint, DG_FONT_SUB, 0);
+    lv_obj_set_style_text_color(s_hint, DG_COL_TEXT_SUB(), 0);
+    lv_obj_set_width(s_hint, DG_SCREEN_W - 2 * DG_PAD);
+    lv_label_set_long_mode(s_hint, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(s_hint, LV_TEXT_ALIGN_CENTER, 0);
 
     draft_from_cfg();
     refresh_rows();
@@ -422,8 +429,10 @@ void page_net_set_create(lv_obj_t *parent)
 
 void page_net_set_destroy(void)
 {
-    s_val_mode = s_val_if = s_val_ip = s_val_mask = s_val_gw = NULL;
+    s_card = NULL;
+    s_row_mode = s_row_if = s_row_ip = s_row_mask = s_row_gw = NULL;
     s_row_wifi = NULL;
+    s_hint = NULL;
     s_btn_apply = NULL;
     s_busy = false;
     DG_LOGI("[NETSET]", "page destroy");

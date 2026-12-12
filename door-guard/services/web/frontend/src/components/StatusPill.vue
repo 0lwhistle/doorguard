@@ -1,35 +1,55 @@
 <!--
-  StatusPill.vue — 状态徽章(通过/拒绝/连接点)
+  StatusPill.vue — 状态徽章（通过/拒绝/中性）
 -->
 <script setup>
-const props = defineProps({
+defineProps({
   kind: { type: String, default: 'pass' }, // pass | deny | neutral
   label: { type: String, required: true },
 })
 </script>
 
 <template>
-  <span class="res" :class="`res--${kind}`">{{ label }}</span>
+  <span class="res" :class="`res--${kind}`">
+    <i class="res__dot" aria-hidden="true"></i>{{ label }}
+  </span>
 </template>
 
 <style scoped>
 .res {
-  display: inline-block;
-  padding: 1px 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.res__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
 }
 .res--pass {
   background: var(--ok-bg);
-  color: var(--ok);
+  color: var(--ok-text);
 }
 .res--deny {
   background: var(--err-bg);
-  color: var(--err);
+  color: var(--err-text);
 }
 .res--neutral {
   background: var(--primary-light);
-  color: var(--primary-dark);
+  color: var(--primary-deep);
+}
+.res--info {
+  background: var(--primary-light);
+  color: var(--primary-deep);
+}
+.res--danger {
+  background: var(--err-bg);
+  color: var(--err-text);
 }
 </style>

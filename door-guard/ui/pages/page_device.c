@@ -1,8 +1,9 @@
 /*
  * page_device.c — 设备管理(spec-ui §3.3):语言切换 / NTP 校时 / 网络配置入口
  *
- * 2026-09-27:当前时间与超时行改 1s 实时刷新(配置被 web 等他处修改时
- * 跟随变化,不再显示过期值误导用户);「网络配置」改为进设置页(可编辑)。
+ * 2026-12-12 重排(设计稿 v2):真实 10 行 ×96px,176 起步,group 960;
+ * 顶栏 0–176 放返回/标题/时间;不再用整屏蓝色大按钮。
+ * 2026-09-27:当前时间与超时行改 1s 实时刷新;「网络配置」改设置页。
  */
 #include "cfg.h"
 #include "events.h"
@@ -13,6 +14,7 @@
 #include "theme.h"
 #include "widgets/dg_btn.h"
 #include "widgets/dg_popup.h"
+#include "widgets/dg_row.h"
 #include "ui_events.h"
 
 #include <stdio.h>
@@ -72,21 +74,25 @@ static void on_display_set(lv_event_t *e)
 
 /* ---- 秒数选择项(待机超时/菜单超时;choice 比自由输入防呆,与门禁设置页同款) ---- */
 
-static lv_obj_t *s_lb_standby, *s_lb_menu;   /* 两行按钮上的「当前值」标签 */
+static lv_obj_t *s_row_lang;                 /* 语言行(值 zh-CN/en-US) */
+static lv_obj_t *s_row_standby, *s_row_menu; /* 两个超时行的「当前值」 */
 static lv_obj_t *s_time;                     /* 当前时间(1s 刷新) */
+static lv_timer_t *s_timer;
 
 static void refresh_rows(void *ud)
 {
     (void)ud;
     const dg_cfg_t *c = cfg_get();
-    char t[64];
-    if (s_lb_standby) {
-        snprintf(t, sizeof(t), "%s: %ds", _("待机超时"), c->standby_timeout_s);
-        lv_label_set_text(s_lb_standby, t);
+    char t[24];
+    if (s_row_lang)
+        dg_row_set_value(s_row_lang, c->language);
+    if (s_row_standby) {
+        snprintf(t, sizeof(t), "%ds", c->standby_timeout_s);
+        dg_row_set_value(s_row_standby, t);
     }
-    if (s_lb_menu) {
-        snprintf(t, sizeof(t), "%s: %ds", _("菜单超时"), c->menu_timeout_s);
-        lv_label_set_text(s_lb_menu, t);
+    if (s_row_menu) {
+        snprintf(t, sizeof(t), "%ds", c->menu_timeout_s);
+        dg_row_set_value(s_row_menu, t);
     }
 }
 
@@ -188,8 +194,6 @@ static void on_reboot(lv_event_t *e)
                        NULL, NULL);
 }
 
-static lv_timer_t *s_timer;
-
 void page_device_create(lv_obj_t *parent)
 {
     DG_LOGI("[DEVICE]", "page create");
@@ -203,7 +207,7 @@ void page_device_create(lv_obj_t *parent)
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 24);
 
     /* 左上返回(本页选项即点即存,无保存概念) */
-    lv_obj_t *back = dg_btn_create_light(parent, LV_SYMBOL_LEFT, _("返回"));
+    lv_obj_t *back = dg_btn_create_light_lucide(parent, DG_ICON_ARROW_LEFT, _("返回"));
     lv_obj_set_size(back, 150, 64);
     lv_obj_align(back, LV_ALIGN_TOP_LEFT, DG_PAD, 16);
     lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
@@ -215,57 +219,57 @@ void page_device_create(lv_obj_t *parent)
     lv_obj_align(s_time, LV_ALIGN_TOP_MID, 0, 90);
     refresh_time();
 
-    /* 表驱动(C6-6:十个同构按钮原先逐个复制粘贴)。label 走运行期 _()
-     * 数组(i18n 裸中文扫描要求键字面量出现在 _() 内),动态行 LB_NONE
-     * 由 refresh_rows 回填 */
-    enum { LB_NONE = 255 };
+    /* 10 行 = 真实页面项;行高 96,176 起步,group 960,1280 内刚好放下 */
     static const struct {
         const char *icon;
-        uint8_t label;                   /* LBT[] 下标;LB_NONE = 动态文案行 */
+        uint8_t label;
         lv_event_cb_t cb;
         bool danger;
-    } BTNS[] = {
-        { LV_SYMBOL_REFRESH,  0,        on_lang,         false },
-        { LV_SYMBOL_UP,       1,        on_ntp,          false },
-        { LV_SYMBOL_SETTINGS, 2,        on_face_set,     false },
-        { LV_SYMBOL_WIFI,     3,        on_net,          false },
-        { LV_SYMBOL_SETTINGS, 4,        on_web,          false },
-        { LV_SYMBOL_IMAGE,    5,        on_display_set,  false },
-        { LV_SYMBOL_EYE_OPEN, LB_NONE,  on_standby,      false },
-        { LV_SYMBOL_SETTINGS, LB_NONE,  on_menu_timeout, false },
-        { LV_SYMBOL_LIST,     6,        on_about,        false },
-        { LV_SYMBOL_REFRESH,  7,        on_reboot,       true },
+    } ROWS[] = {
+        { DG_ICON_GLOBE,    0, on_lang,         false },
+        { DG_ICON_CLOCK,    1, on_ntp,          false },
+        { DG_ICON_CAMERA,   2, on_face_set,     false },
+        { DG_ICON_WIFI,     3, on_net,          false },
+        { DG_ICON_GLOBE,    4, on_web,          false },
+        { DG_ICON_SUN,      5, on_display_set,  false },
+        { DG_ICON_TIMER,    6, on_standby,      false },
+        { DG_ICON_TIMER,    7, on_menu_timeout, false },
+        { DG_ICON_INFO,     8, on_about,        false },
+        { DG_ICON_POWER,    9, on_reboot,       true  },
     };
-    /* 「WiFi 设置」已迁入网络配置页(2026-12-12 用户要求):它属于网络
-     * 配置域,放在设备管理里会在有线模式下语义矛盾 */
     const char *const LBT[] = {
         _("语言"), _("NTP 校时"), _("人脸识别"), _("网络配置"),
-        _("Web 管理"), _("屏幕显示"), _("关于设备"), _("重启设备"),
+        _("Web 管理"), _("屏幕显示"), _("待机超时"), _("菜单超时"),
+        _("关于设备"), _("重启设备"),
     };
-    lv_obj_t *dev_btns[sizeof(BTNS) / sizeof(BTNS[0])] = { 0 };
-    for (size_t i = 0; i < sizeof(BTNS) / sizeof(BTNS[0]); i++) {
-        const char *label = (BTNS[i].label == LB_NONE) ? "" : LBT[BTNS[i].label];
-        lv_obj_t *b = BTNS[i].danger
-                          ? dg_btn_create_danger(parent, BTNS[i].icon, label)
-                          : dg_btn_create(parent, BTNS[i].icon, label);
-        lv_obj_set_size(b, DG_SCREEN_W - 2 * DG_PAD, DG_BTN_H);
-        /* 176 起步而非 180:10 行在 1280 高屏上的余量(96*10+16*9=1104) */
-        lv_obj_align(b, LV_ALIGN_TOP_MID, 0, 176 + (int32_t)i * (DG_BTN_H + DG_PAD));
-        lv_obj_add_event_cb(b, BTNS[i].cb, LV_EVENT_CLICKED, NULL);
-        dev_btns[i] = b;
-    }
 
-    /* 按钮内追加「当前值」label(与门禁设置页同款手法:btn>row>label) */
-    lv_obj_t *standby = dev_btns[6];
-    lv_obj_t *menuto = dev_btns[7];
-    lv_obj_t *row1 = lv_obj_get_child(standby, 0);
-    s_lb_standby = lv_label_create(row1);
-    lv_obj_set_style_text_font(s_lb_standby, DG_FONT_SUB, 0);
-    lv_obj_set_style_text_color(s_lb_standby, DG_COL_BG(), 0);
-    lv_obj_t *row2 = lv_obj_get_child(menuto, 0);
-    s_lb_menu = lv_label_create(row2);
-    lv_obj_set_style_text_font(s_lb_menu, DG_FONT_SUB, 0);
-    lv_obj_set_style_text_color(s_lb_menu, DG_COL_BG(), 0);
+    lv_obj_t *group = lv_obj_create(parent);
+    lv_obj_remove_style_all(group);
+    lv_obj_set_size(group, DG_SCREEN_W - 2 * DG_PAD, 960);
+    lv_obj_align(group, LV_ALIGN_TOP_MID, 0, 176);
+    lv_obj_set_style_bg_color(group, DG_COL_BG(), 0);
+    lv_obj_set_style_bg_opa(group, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(group, 1, 0);
+    lv_obj_set_style_border_color(group, DG_COL_BORDER(), 0);
+    lv_obj_set_style_radius(group, 24, 0);
+    lv_obj_set_style_pad_all(group, 0, 0);
+
+    lv_obj_t *rows[sizeof(ROWS) / sizeof(ROWS[0])] = { 0 };
+    for (size_t i = 0; i < sizeof(ROWS) / sizeof(ROWS[0]); i++) {
+        const dg_row_cfg_t cfg = {
+            .icon = ROWS[i].icon,
+            .label = LBT[ROWS[i].label],
+            .danger = ROWS[i].danger,
+        };
+        lv_obj_t *row = dg_row_create(group, &cfg, (int32_t)i * DG_ROW_H);
+        dg_row_add_cb(row, ROWS[i].cb, NULL);
+        rows[i] = row;
+    }
+    dg_row_set_last(rows[sizeof(ROWS) / sizeof(ROWS[0]) - 1]);
+
+    s_row_lang = rows[0];
+    s_row_standby = rows[6];
+    s_row_menu = rows[7];
     refresh_rows(NULL);
 
     s_timer = lv_timer_create(status_timer_cb, 1000, NULL);
@@ -277,7 +281,7 @@ void page_device_destroy(void)
         lv_timer_delete(s_timer);
         s_timer = NULL;
     }
-    s_lb_standby = s_lb_menu = NULL;
+    s_row_lang = s_row_standby = s_row_menu = NULL;
     s_time = NULL;
     DG_LOGI("[DEVICE]", "page destroy");
 }

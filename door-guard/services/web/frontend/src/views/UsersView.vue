@@ -8,6 +8,7 @@
   (seq 配对)回推后刷新确认;IC 卡绑定是同步落库(卡号直输,无提取链路)。
   验证方式勾选受「方式位 ⇒ 已录凭据」约束:未录入的方式在服务端会被拒,
   前端直接禁用并标注。
+  列表只做现有接口支持的字段,不展示后端没有的"启用/停用"状态。
 -->
 <script setup>
 import { onMounted, onUnmounted, reactive, ref } from 'vue'
@@ -16,7 +17,8 @@ import AppCard from '../components/AppCard.vue'
 import AppField from '../components/AppField.vue'
 import AppPager from '../components/AppPager.vue'
 import DataTable from '../components/DataTable.vue'
-import { PAGE_SIZES, DEFAULT_PAGE_SIZE } from '../api/logs'
+import StatusPill from '../components/StatusPill.vue'
+import { DEFAULT_PAGE_SIZE } from '../api/logs'
 import { onEnrollResult } from '../stores/events'
 import {
   AUTH_FLAGS, CARD_NO_HINT, NAME_HINT, PWD_HINT, ROLE_TEXT, ROLES, UID_HINT,
@@ -31,13 +33,12 @@ import { toast } from '../stores/toast'
 const IC_UI_ENABLED = false
 
 const COLUMNS = [
-  { key: 'uid', label: '用户 ID', width: '18%' },
-  { key: 'name', label: '姓名' },
-  { key: 'roleText', label: '权限', width: '10%' },
+  { key: 'user', label: '用户' },
+  { key: 'roleText', label: '权限', width: '11%' },
   { key: 'authText', label: '验证方式' },
-  { key: 'faceText', label: '人脸', width: '9%' },
+  { key: 'faceText', label: '人脸', width: '11%' },
   ...(IC_UI_ENABLED ? [{ key: 'icText', label: 'IC 卡', width: '12%' }] : []),
-  { key: 'ops', label: '操作', width: '24%' },
+  { key: 'ops', label: '操作', width: '30%' },
 ]
 
 /* UI 可见的验证方式位:IC 挂起时不渲染(勾选与验证方式列都不出现);
@@ -52,7 +53,6 @@ const page = ref(1)
 const pages = ref(1)
 const total = ref(0)
 const pageSize = ref(DEFAULT_PAGE_SIZE)
-const pageSizeOptions = PAGE_SIZES.map((n) => ({ value: n, label: String(n) }))
 
 /* form: null=收起;add / edit(uid) 两用。creds = 该用户已录凭据
  * (has_face/has_finger/has_ic),验证方式勾选据此禁用 */
@@ -89,6 +89,16 @@ function decorate(row) {
     faceText: row.has_face ? '已录入' : '无',
     icText: row.ic_mask || '无',
   }
+}
+
+function avatarText(name) {
+  return (name || '?').trim().slice(0, 1) || '?'
+}
+
+function roleKind(role) {
+  if (role === 1) return 'info'
+  if (role === 2) return 'danger'
+  return 'neutral'
 }
 
 async function load(next = page.value) {
@@ -314,16 +324,47 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="page-grid">
-
-    <AppCard v-if="!form" title="用户管理" :index="0">
-      <div class="bar">
-        <span class="muted small">共 {{ total }} 人;人脸可编辑页上传{{ IC_UI_ENABLED ? ',IC 卡编辑页直输卡号或设备端刷卡录入' : '' }},指纹在设备端录入</span>
-        <AppButton icon="check" size="sm" @click="openAdd">添加用户</AppButton>
+  <div class="users">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">{{ form ? (form.mode === 'add' ? '添加用户' : '编辑用户') : '用户管理' }}</h1>
+        <p class="page-sub">
+          {{ form ? `用户 ID ${form.uid || '待分配'}` : `共 ${total} 人 · 人脸可在编辑页上传，指纹在设备端录入` }}
+        </p>
       </div>
-      <DataTable :columns="COLUMNS" :rows="rows" row-key="uid" :loading="loading">
+      <div class="page-actions">
+        <AppButton v-if="!form" size="sm" icon="plus" @click="openAdd">添加用户</AppButton>
+        <AppButton v-else variant="ghost" size="sm" icon="left" @click="closeForm">返回列表</AppButton>
+      </div>
+    </div>
+
+    <!-- 列表 -->
+    <AppCard v-if="!form">
+      <div class="toolbar">
+        <span class="muted small">按用户 ID 顺序 · 每页 {{ pageSize }} 条</span>
+        <span class="toolbar__right">
+          <span class="mobile-hint muted small">表格可左右滑动</span>
+          <AppButton variant="ghost" size="sm" icon="refresh" :loading="loading" @click="load(page)">刷新</AppButton>
+        </span>
+      </div>
+      <DataTable bare :columns="COLUMNS" :rows="rows" row-key="uid" :loading="loading">
+        <template #cell-user="{ row }">
+          <div class="cell-user">
+            <span class="avatar" :class="{ 'avatar--black': row.role === 2 }" aria-hidden="true">
+              {{ avatarText(row.name) }}
+            </span>
+            <div class="cell-user__txt">
+              <div class="cell-user__name" :title="row.name">{{ row.name }}</div>
+              <div class="cell-user__id mono">ID {{ row.uid }}</div>
+            </div>
+          </div>
+        </template>
+        <template #cell-roleText="{ row }">
+          <StatusPill :kind="roleKind(row.role)" :label="row.roleText" />
+        </template>
         <template #cell-faceText="{ row }">
-          <span :class="{ dim: !row.has_face }">{{ row.faceText }}</span>
+          <StatusPill v-if="row.has_face" kind="pass" label="已录入" />
+          <span v-else class="muted small">未录入</span>
         </template>
         <template #cell-icText="{ row }">
           <span :class="{ dim: !row.ic_mask }">{{ row.icText }}</span>
@@ -333,15 +374,16 @@ onUnmounted(() => {
             <AppButton size="sm" variant="ghost" @click="openEdit(row)">编辑</AppButton>
             <AppButton size="sm" variant="ghost" @click="onResetPwd(row)">改密</AppButton>
             <AppButton size="sm" variant="ghost" @click="onClearFace(row)">清人脸</AppButton>
-            <AppButton size="sm" variant="warn" @click="onDelete(row)">删除</AppButton>
+            <AppButton size="sm" variant="danger-ghost" @click="onDelete(row)">删除</AppButton>
           </span>
         </template>
       </DataTable>
       <AppPager :page="page" :pages="pages" :total="total" @change="load" />
     </AppCard>
 
-    <AppCard v-else :title="form.mode === 'add' ? '添加用户' : `编辑用户 ${form.uid}`" :index="0">
-      <div class="form">
+    <!-- 添加/编辑 -->
+    <AppCard v-else>
+      <div class="form-grid">
         <AppField
           v-if="form.mode === 'add'"
           v-model="f.uid"
@@ -353,8 +395,11 @@ onUnmounted(() => {
         <AppField v-model="f.name" label="姓名" size="sm" :hint="NAME_HINT" />
         <AppField v-model="f.pwd" label="初始密码" type="password" size="sm" :hint="PWD_HINT" />
         <AppField v-model="f.role" label="权限" size="sm" :options="ROLES" />
-        <div class="flags">
-          <span class="small muted">验证方式</span>
+      </div>
+
+      <div class="flags">
+        <span class="flags__label">验证方式</span>
+        <div class="flags__list">
           <label
             v-for="a in UI_AUTH_FLAGS"
             :key="a.bit"
@@ -367,124 +412,269 @@ onUnmounted(() => {
               :value="a.bit"
               :disabled="!bitEnabled(a.bit)"
             />
-            <span>{{ a.label }}<template v-if="!bitEnabled(a.bit)">(未录入)</template></span>
+            <span>{{ a.label }}<template v-if="!bitEnabled(a.bit)">（未录入）</template></span>
           </label>
         </div>
-        <div v-if="form.mode === 'edit'" class="face-upload">
-          <span class="small muted">人脸照片({{ form.creds.has_face ? '重录将覆盖已录人脸' : '尚未录入' }})</span>
-          <div class="face-upload__row">
-            <img v-if="previewUrl" :src="previewUrl" class="face-upload__preview" alt="预览" />
-            <input
-              ref="fileInput"
-              type="file"
-              accept="image/*"
-              style="display: none"
-              @change="onPickFile"
-            />
-            <AppButton
-              size="sm"
-              variant="ghost"
-              :loading="uploading"
-              @click="fileInput && fileInput.click()"
-            >
-              {{ form.creds.has_face ? '重录人脸' : '上传人脸' }}
-            </AppButton>
-          </div>
-          <span class="small muted">选图后自动降采样(最长边 1024)上传;提取在设备端后台进行,完成后提示结果</span>
+        <span class="muted small">未录入的方式不能勾选；人脸可在本页上传，指纹在设备端录入。</span>
+      </div>
+
+      <div v-if="form.mode === 'edit'" class="face-upload">
+        <div class="face-upload__head">
+          <span class="face-upload__title">人脸照片</span>
+          <span class="muted small">{{ form.creds.has_face ? '重录将覆盖已录人脸' : '尚未录入' }}</span>
         </div>
-        <div v-if="form.mode === 'edit' && IC_UI_ENABLED" class="ic-bind">
-          <span class="small muted">
-            IC 卡({{ form.creds.ic_mask ? `已绑定 ${form.creds.ic_mask}` : '尚未绑定' }})
-          </span>
-          <div class="face-upload__row">
-            <AppButton size="sm" variant="ghost" @click="onBindIc">
-              {{ form.creds.ic_mask ? '重绑 IC 卡' : '录入 IC 卡' }}
-            </AppButton>
-            <AppButton v-if="form.creds.ic_mask" size="sm" variant="ghost" @click="onUnbindIc">
-              解绑
-            </AppButton>
-          </div>
-          <span class="small muted">卡号直输(设备端录入页读出或卡面印刷);也可在设备端编辑页刷卡录入</span>
+        <div class="face-upload__row">
+          <img v-if="previewUrl" :src="previewUrl" class="face-upload__preview" alt="预览" />
+          <input
+            ref="fileInput"
+            type="file"
+            accept="image/*"
+            class="hidden-input"
+            @change="onPickFile"
+          />
+          <AppButton
+            size="sm"
+            variant="ghost"
+            :loading="uploading"
+            @click="fileInput && fileInput.click()"
+          >
+            {{ form.creds.has_face ? '重录人脸' : '上传人脸' }}
+          </AppButton>
+          <span class="muted small">选图后自动降采样（最长边 1024）上传；提取在设备端后台进行，完成后提示结果。</span>
         </div>
       </div>
+
+      <div v-if="form.mode === 'edit' && IC_UI_ENABLED" class="ic-bind">
+        <span class="small muted">
+          IC 卡（{{ form.creds.ic_mask ? `已绑定 ${form.creds.ic_mask}` : '尚未绑定' }}）
+        </span>
+        <div class="face-upload__row">
+          <AppButton size="sm" variant="ghost" @click="onBindIc">
+            {{ form.creds.ic_mask ? '重绑 IC 卡' : '录入 IC 卡' }}
+          </AppButton>
+          <AppButton v-if="form.creds.ic_mask" size="sm" variant="ghost" @click="onUnbindIc">
+            解绑
+          </AppButton>
+        </div>
+        <span class="small muted">卡号直输（设备端录入页读出或卡面印刷）；也可在设备端编辑页刷卡录入</span>
+      </div>
+
       <div class="ops">
         <AppButton icon="check" :loading="busy" @click="onSave">保存</AppButton>
         <AppButton variant="ghost" @click="closeForm">取消</AppButton>
       </div>
-      <p class="muted small">新用户必须设密码;未录入的方式不能勾选(人脸可本页上传{{ IC_UI_ENABLED ? '、IC 卡本页直输卡号' : '' }},指纹在设备端录入)。</p>
+      <p class="muted small ops-note">
+        新用户必须设密码；未录入的方式不能勾选（人脸可本页上传，指纹在设备端录入）。
+      </p>
     </AppCard>
-
   </div>
 </template>
 
 <style scoped>
-.bar {
+.users {
   display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.page-head {
+  display: flex;
+  align-items: flex-end;
   justify-content: space-between;
+  gap: 16px;
+}
+.page-title {
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.page-sub {
+  margin-top: 5px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.page-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--line);
+}
+.toolbar__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mobile-hint {
+  display: none;
+}
+/* 用户单元格 */
+.cell-user {
+  display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 10px;
+  min-width: 0;
+}
+.avatar {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--primary-light);
+  color: var(--primary-deep);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.avatar--black {
+  background: var(--err-bg);
+  color: var(--err-text);
+}
+.cell-user__txt {
+  min-width: 0;
+}
+.cell-user__name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+.cell-user__id {
+  margin-top: 1px;
+  font-size: 11.5px;
+  color: var(--muted);
 }
 .cell-ops {
   display: inline-flex;
-  gap: 6px;
+  gap: 5px;
   white-space: nowrap;
 }
 .dim {
   opacity: 0.55;
 }
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 14px;
+/* 编辑表单 */
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin-bottom: 16px;
 }
 .flags {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.flags__label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.flags__list {
+  display: flex;
   flex-wrap: wrap;
+  gap: 8px;
 }
 .flags__item {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
   font-size: 13px;
+  cursor: pointer;
+  background: #fff;
+  transition:
+    border-color 150ms var(--ease-out),
+    background 150ms var(--ease-out);
+}
+.flags__item input {
+  accent-color: var(--primary);
 }
 .flags__item.disabled {
-  opacity: 0.5;
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: var(--surface-2);
 }
 .face-upload {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+  padding: 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.face-upload__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.face-upload__title {
+  font-size: 13px;
+  font-weight: 600;
+}
+.face-upload__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.face-upload__preview {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+}
+.hidden-input {
+  display: none;
 }
 .ic-bind {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-.face-upload__row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.face-upload__preview {
-  width: 64px;
-  height: 64px;
-  object-fit: cover;
-  border-radius: 8px;
-  border: 1px solid var(--line, #e5e7eb);
-}
 .ops {
   display: flex;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
-.page-grid {
-  display: grid;
-  gap: var(--gap);
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  align-content: start;
+.ops-note {
+  margin: 0;
+}
+@media (pointer: coarse) {
+  .flags__item {
+    min-height: 44px;
+  }
+}
+@media (max-width: 700px) {
+  .page-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .cell-user__name {
+    max-width: 150px;
+  }
+  .toolbar {
+    flex-wrap: wrap;
+  }
+  .mobile-hint {
+    display: inline;
+  }
 }
 </style>

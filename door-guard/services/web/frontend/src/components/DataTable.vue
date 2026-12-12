@@ -1,9 +1,10 @@
 <!--
   DataTable.vue — 轻量数据表
 
-  columns: [{key,label,width?}];行内容默认直出,需要徽章这类富渲染时用作用域插槽
-  #cell-<key>(例如 <template #cell-result="{row}">)。
-  加载/空态也在组件内,避免每个页面各写一遍骨架。
+  columns: [{key,label,width?}]；行内容默认直出，需要徽章这类富渲染时用作用域插槽
+  #cell-<key>（例如 <template #cell-result="{row}">）。
+  加载/空态也在组件内，避免每个页面各写一遍骨架。
+  表格只做横向滚动，不做卡片化：390px 下保持列语义，靠滚动查看完整行。
 -->
 <script setup>
 defineProps({
@@ -12,11 +13,12 @@ defineProps({
   rowKey: { type: String, default: 'id' },
   loading: { type: Boolean, default: false },
   emptyText: { type: String, default: '没有数据' },
+  bare: { type: Boolean, default: false },
 })
 </script>
 
 <template>
-  <div class="wrap">
+  <div class="wrap" :class="{ 'wrap--bare': bare }">
     <table class="tbl">
       <thead>
         <tr>
@@ -32,13 +34,7 @@ defineProps({
         <tr v-else-if="!rows.length">
           <td :colspan="columns.length" class="tbl__empty">{{ emptyText }}</td>
         </tr>
-        <tr
-          v-for="(row, i) in rows"
-          v-else
-          :key="row[rowKey] ?? i"
-          class="tbl__row"
-          :style="{ animationDelay: `${i * 18}ms` }"
-        >
+        <tr v-for="(row, i) in rows" v-else :key="row[rowKey] ?? i" class="tbl__row">
           <td v-for="c in columns" :key="c.key">
             <slot :name="`cell-${c.key}`" :row="row">{{ row[c.key] }}</slot>
           </td>
@@ -52,7 +48,12 @@ defineProps({
 .wrap {
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: 12px;
+  -webkit-overflow-scrolling: touch;
+}
+.wrap--bare {
+  border: 0;
+  border-radius: 0;
 }
 .tbl {
   width: 100%;
@@ -62,24 +63,35 @@ defineProps({
 .tbl th {
   position: sticky;
   top: 0;
-  padding: 10px;
+  z-index: 1;
+  padding: 11px 16px;
   text-align: left;
-  font-weight: 700;
-  color: var(--primary-dark);
-  background: var(--primary-light);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--muted);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
 }
 .tbl td {
-  padding: 9px 10px;
+  height: 58px;
+  padding: 0 16px;
   border-top: 1px solid var(--line);
+  vertical-align: middle;
 }
-.tbl__row {
-  animation: fade-in 0.3s both;
+.tbl tbody tr:first-child td {
+  border-top: 0;
 }
-.tbl__row:hover {
-  background: #f5faff;
+@media (hover: hover) and (pointer: fine) {
+  .tbl__row:hover {
+    background: var(--surface-2);
+  }
 }
 .tbl__empty {
-  padding: 18px;
+  height: auto;
+  padding: 32px 16px;
   text-align: center;
   color: var(--muted);
 }

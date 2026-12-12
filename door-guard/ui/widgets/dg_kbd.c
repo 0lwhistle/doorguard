@@ -142,15 +142,36 @@ static void on_toggle(lv_event_t *e)
 
 /* ---- 键构造 ---- */
 
+/* 白底描边键帽(第三批):数字/字母/空格/⇧/切页统一 outline */
 static lv_obj_t *add_key(lv_obj_t *parent, dg_kbd_t *k, const char *label,
-                         int32_t w_pct, int32_t h, bool light, lv_event_cb_t cb)
+                         int32_t w_pct, int32_t h, lv_event_cb_t cb)
 {
-    lv_obj_t *b = light ? dg_btn_create_light(parent, NULL, label)
-                        : dg_btn_create(parent, NULL, label);
+    lv_obj_t *b = dg_btn_create_outline_lucide(parent, NULL, label);
     lv_obj_set_width(b, LV_PCT(w_pct));
     lv_obj_set_height(b, h);
     lv_obj_set_user_data(b, (void *)label);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, k);
+    return b;
+}
+
+/* 图标键(不带宽度的文本):⌫ 只有 55px,带文字会压到邻键 */
+static lv_obj_t *add_icon_key(lv_obj_t *parent, dg_kbd_t *k, const char *icon,
+                              int32_t w_pct, int32_t h, lv_event_cb_t cb)
+{
+    lv_obj_t *b = dg_btn_create_outline_lucide(parent, icon, "");
+    lv_obj_set_width(b, LV_PCT(w_pct));
+    lv_obj_set_height(b, h);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, k);
+    return b;
+}
+
+/* 确认键:主蓝底 + Lucide 对勾 + 文本 */
+static lv_obj_t *add_ok_key(lv_obj_t *parent, dg_kbd_t *k, int32_t w_pct, int32_t h)
+{
+    lv_obj_t *b = dg_btn_create_lucide(parent, DG_ICON_CHECK, _("确认"));
+    lv_obj_set_width(b, LV_PCT(w_pct));
+    lv_obj_set_height(b, h);
+    lv_obj_add_event_cb(b, emit_ok, LV_EVENT_CLICKED, k);
     return b;
 }
 
@@ -167,7 +188,7 @@ static lv_obj_t *add_letter_key(dg_kbd_t *k, lv_obj_t *parent, char lc)
         return NULL;
     sym[0] = lc;
     sym[1] = '\0';
-    lv_obj_t *b = dg_btn_create_light(parent, NULL, sym);
+    lv_obj_t *b = dg_btn_create_outline_lucide(parent, NULL, sym);
     if (!b) {
         free(sym);
         return NULL;
@@ -204,12 +225,12 @@ static void kbd_delete_cb(lv_event_t *e)
     free(k);
 }
 
-/* 光标移动键:箭头走 dg_btn 图标槽(LVGL 内置 symbol 在 montserrat 内嵌,
+/* 光标移动键:箭头走 Lucide 图标槽(LVGL 内置 symbol 在 montserrat 内嵌,
  * dg_font_cn 字集=语言表+GB2312,没有 ◀▶ 这类几何符号字形) */
 static lv_obj_t *add_cursor_key(lv_obj_t *parent, dg_kbd_t *k, const char *icon,
                                 int32_t w_pct, int32_t h, lv_event_cb_t cb)
 {
-    lv_obj_t *b = dg_btn_create_light(parent, icon, "");
+    lv_obj_t *b = dg_btn_create_outline_lucide(parent, icon, "");
     lv_obj_set_width(b, LV_PCT(w_pct));
     lv_obj_set_height(b, h);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, k);
@@ -254,13 +275,10 @@ lv_obj_t *dg_kbd_create(lv_obj_t *parent, bool start_alpha, const dg_kbd_ops_t *
     static const char *const digits[] = { "1", "2", "3", "4", "5", "6",
                                           "7", "8", "9" };
     for (int i = 0; i < 9; i++)
-        add_key(k->num_page, k, digits[i], 32, KEY_H, false, emit_key);
-    add_key(k->num_page, k, _("删除"), 32, KEY_H, true, emit_backspace);
-    add_key(k->num_page, k, "0", 32, KEY_H, false, emit_key);
-    {
-        lv_obj_t *ok = add_key(k->num_page, k, _("确认"), 32, KEY_H, false, emit_ok);
-        lv_obj_set_style_bg_color(ok, DG_COL_OK(), 0);
-    }
+        add_key(k->num_page, k, digits[i], 32, KEY_H, emit_key);
+    add_icon_key(k->num_page, k, DG_ICON_DELETE, 32, KEY_H, emit_backspace);
+    add_key(k->num_page, k, "0", 32, KEY_H, emit_key);
+    add_ok_key(k->num_page, k, 32, KEY_H);
 
     /* ---- 字母页:q..p / a..l ⌫ / ⇧ z..m / 空格 OK ---- */
     k->alpha_page = lv_obj_create(root);
@@ -279,28 +297,25 @@ lv_obj_t *dg_kbd_create(lv_obj_t *parent, bool start_alpha, const dg_kbd_ops_t *
     lv_obj_t *r2 = add_row(k->alpha_page, KEY_H);
     for (int i = 0; rows_abc[1][i]; i++)
         add_letter_key(k, r2, rows_abc[1][i]);
-    add_key(r2, k, _("删除"), 9, KEY_H, true, emit_backspace);
+    add_icon_key(r2, k, DG_ICON_DELETE, 9, KEY_H, emit_backspace);
 
     lv_obj_t *r3 = add_row(k->alpha_page, KEY_H);
-    add_key(r3, k, "Aa", 15, KEY_H, true, on_shift);              /* 大小写(纯 ASCII,必有字形) */
+    add_key(r3, k, "Aa", 15, KEY_H, on_shift);                   /* 大小写(纯 ASCII,必有字形) */
     for (int i = 0; rows_abc[2][i]; i++)
         add_letter_key(k, r3, rows_abc[2][i]);
 
     lv_obj_t *r4 = add_row(k->alpha_page, KEY_H);
-    /* 空格键:键值是 " "(单空格,串字面量保留),label 单独给文字——原实现 label 也是
+    /* 空格键:键值是单个空格(串字面量保留),label 单独给文字——原实现 label 也是
      * 空格,屏上就是一个看不出用途的空白按钮 */
-    lv_obj_t *space = add_key(r4, k, _("空格"), 58, KEY_H, true, emit_key);
+    lv_obj_t *space = add_key(r4, k, _("空格"), 58, KEY_H, emit_key);
     lv_obj_set_user_data(space, (void *)" ");
-    {
-        lv_obj_t *ok = add_key(r4, k, _("确认"), 38, KEY_H, false, emit_ok);
-        lv_obj_set_style_bg_color(ok, DG_COL_OK(), 0);
-    }
+    add_ok_key(r4, k, 38, KEY_H);
 
     /* ---- 页脚:◀ / ABC-123 切页 / ▶ ---- */
     lv_obj_t *footer = add_row(root, 48);
-    add_cursor_key(footer, k, LV_SYMBOL_LEFT, 20, 48, emit_cursor_left);
-    k->toggle = add_key(footer, k, "ABC", 40, 48, true, on_toggle);
-    add_cursor_key(footer, k, LV_SYMBOL_RIGHT, 20, 48, emit_cursor_right);
+    add_cursor_key(footer, k, DG_ICON_CHEVRON_LEFT, 20, 48, emit_cursor_left);
+    k->toggle = add_key(footer, k, "ABC", 40, 48, on_toggle);
+    add_cursor_key(footer, k, DG_ICON_CHEVRON_RIGHT, 20, 48, emit_cursor_right);
 
     apply_layout(k);
     return root;

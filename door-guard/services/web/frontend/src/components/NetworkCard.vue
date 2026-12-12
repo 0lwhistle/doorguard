@@ -1,18 +1,18 @@
 <!--
-  NetworkCard.vue — 网络配置卡片(纯展示)
+  NetworkCard.vue — 网络配置卡片（纯展示）
 
-  入参 info = /api/network 快照,pending = 应用进行中;组件不认识接口与
-  store,应用动作原样 emit 给视图层(分层纪律:components 不碰 api/store)。
-  未拿到地址的项服务端已统一给 0.0.0.0,这里只做视觉上的降权显示。
+  入参 info = /api/network 快照，pending = 应用进行中；组件不认识接口与
+  store，应用动作原样 emit 给视图层（分层纪律：components 不碰 api/store）。
+  未拿到地址的项服务端已统一给 0.0.0.0，这里只做视觉上的降权显示。
 
-  点号固定输入(2026-09-28,与设备端 net_set 同交互):地址框只敲数字,
-  每 3 位自动插点号;完整度门禁 = 恰 12 位数字;提交前规范化去段内前导零
-  (设备侧解析拒 "001" 形态)。规则实现在 utils/format.js(纯函数,可单测)。
+  点号固定输入（2026-09-28，与设备端 net_set 同交互）：地址框只敲数字，
+  每 3 位自动插点号；完整度门禁 = 恰 12 位数字；提交前规范化去段内前导零
+  （设备侧解析拒 "001" 形态）。规则实现在 utils/format.js（纯函数，可单测）。
 -->
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import AppButton from './AppButton.vue'
-import { getWifi, joinWifi, removeWifi, scanWifi } from '../api/network'
+import { useWifi } from '../composables/useWifi'
 import { ipv4Autodot, ipv4Complete, ipv4Normalize, ipv4Octets, ipv4Pad } from '../utils/format'
 
 const props = defineProps({
@@ -111,76 +111,10 @@ function applyPayload() {
   }
 }
 
-function zero(v) {
-  return v === '0.0.0.0'
-}
-
 /* ---- WiFi 管理(net_if=wifi 时展开;psk 不回传,存删只按 ssid) ---- */
-const wifi = reactive({ status: null, networks: [], scan: [], scanning: false })
-const joinForm = reactive({ ssid: '', psk: '' })   /* 点扫描项/手动添加的加入表单 */
-const wifiErr = ref('')
-
-async function loadWifi() {
-  try {
-    const w = await getWifi()
-    wifi.status = w.status || null
-    wifi.networks = w.networks || []
-    wifi.scan = w.scan || []
-  } catch {
-    /* 加载失败保持旧值;下次刷新覆盖 */
-  }
-}
-
-async function onScan() {
-  wifiErr.value = ''
-  try {
-    await scanWifi()
-  } catch { /* 202 外的失败忽略,定时拉取兜底 */ }
-  wifi.scanning = true
-  const poll = () => loadWifi()
-  setTimeout(poll, 4000)
-  setTimeout(poll, 8000)
-  setTimeout(poll, 12000)
-  setTimeout(() => { wifi.scanning = false }, 13000)
-}
-
-function pickScan(item) {
-  wifiErr.value = ''
-  joinForm.ssid = item.ssid
-  joinForm.psk = ''
-}
-
-function pickManual() {
-  wifiErr.value = ''
-  joinForm.ssid = ''
-  joinForm.psk = ''
-}
-
-async function applyJoin() {
-  wifiErr.value = ''
-  try {
-    await joinWifi(joinForm.ssid, joinForm.psk)
-    joinForm.ssid = ''
-    joinForm.psk = ''
-    await loadWifi()
-  } catch (e) {
-    wifiErr.value = e?.message || '加入失败'
-  }
-}
-
-async function onRemove(ssid) {
-  wifiErr.value = ''
-  try {
-    await removeWifi(ssid)
-    await loadWifi()
-  } catch (e) {
-    wifiErr.value = e?.message || '删除失败'
-  }
-}
-
-function isSaved(ssid) {
-  return wifi.networks.some((n) => n.ssid === ssid)
-}
+const {
+  wifi, joinForm, wifiErr, loadWifi, onScan, pickScan, pickManual, applyJoin, onRemove, isSaved,
+} = useWifi()
 
 watch(
   () => props.info,
@@ -204,29 +138,30 @@ defineExpose({ markTouched, form, canApply })
 </script>
 
 <template>
-  <div>
+  <div class="net">
     <p class="muted small" v-if="!info">加载中…</p>
     <template v-else>
       <div class="rows">
-        <div class="row"><span class="k">接口</span><span class="mono">{{ info.ifname || '—' }}</span></div>
+        <div class="row"><span class="k">接口</span><span class="v mono">{{ info.ifname || '—' }}</span></div>
         <div class="row">
           <span class="k">IP 地址</span>
-          <span class="mono" :class="{ zero: !info.have_ip }">{{ info.ip }}</span>
+          <span class="v mono" :class="{ zero: !info.have_ip }">{{ info.ip }}</span>
         </div>
         <div class="row">
           <span class="k">子网掩码</span>
-          <span class="mono" :class="{ zero: !info.have_ip }">{{ info.netmask }}</span>
+          <span class="v mono" :class="{ zero: !info.have_ip }">{{ info.netmask }}</span>
         </div>
         <div class="row">
           <span class="k">默认网关</span>
-          <span class="mono" :class="{ zero: !info.have_ip }">{{ info.gateway }}</span>
+          <span class="v mono" :class="{ zero: !info.have_ip }">{{ info.gateway }}</span>
         </div>
         <div class="row">
           <span class="k">状态</span>
-          <span :class="info.online ? 'ok' : 'bad'">{{ info.online ? '已联网' : '未联网' }}</span>
+          <span class="v" :class="info.online ? 'ok' : 'bad'">{{ info.online ? '已联网' : '未联网' }}</span>
         </div>
       </div>
 
+      <div class="section-label">地址模式</div>
       <div class="mode">
         <label :class="{ active: form.mode === 'dhcp' }">
           <input type="radio" value="dhcp" v-model="form.mode" /> DHCP 自动获取
@@ -307,7 +242,7 @@ defineExpose({ markTouched, form, canApply })
         </label>
       </div>
 
-      <p class="muted small">
+      <p class="muted small note">
         地址只输数字,点号自动补全(12 位 = 四段);应用静态地址后,请用<b>新地址</b>重新访问本页;配置会持久化,重启后自动恢复。
       </p>
       <div class="actions">
@@ -321,51 +256,93 @@ defineExpose({ markTouched, form, canApply })
 </template>
 
 <style scoped>
+.net {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
 .rows {
-  display: grid;
-  gap: 6px;
-  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 16px;
 }
 .row {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 14px;
+  padding: 9px 0;
+  border-bottom: 1px dashed var(--line);
+  font-size: 13px;
+}
+.row:last-child {
+  border-bottom: 0;
 }
 .k {
-  color: var(--muted, #5b7186);
+  color: var(--muted);
+}
+.v {
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 .mono {
   font-variant-numeric: tabular-nums;
 }
 .zero {
-  opacity: 0.45;
+  color: var(--muted);
 }
 .ok {
-  color: var(--ok, #1a7f37);
+  color: var(--ok-text);
+  font-weight: 600;
 }
 .bad {
-  color: var(--bad, #c62828);
+  color: var(--err-text);
+  font-weight: 600;
+}
+.section-label {
+  margin: 2px 0 7px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 .mode {
   display: flex;
   gap: 8px;
   margin-bottom: 12px;
+  flex-wrap: wrap;
 }
 .mode label {
   flex: 1;
+  min-width: 110px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--line, #e8f1fb);
-  border-radius: 8px;
+  gap: 7px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13px;
+  color: var(--muted);
+  background: #fff;
+  transition:
+    border-color 150ms var(--ease-out),
+    background 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+.mode label input {
+  accent-color: var(--primary);
+  flex: none;
 }
 .mode label.active {
-  border-color: var(--primary, #1976d2);
-  background: rgba(25, 118, 210, 0.06);
+  border-color: var(--primary);
+  background: var(--primary-light);
+  color: var(--primary-deep);
+  font-weight: 600;
+}
+.mode label:focus-within {
+  box-shadow: var(--focus-ring);
 }
 .fields {
   display: grid;
@@ -374,48 +351,66 @@ defineExpose({ markTouched, form, canApply })
 }
 .fields label {
   display: grid;
-  gap: 4px;
-  font-size: 13px;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--text);
 }
 .fields input {
-  padding: 8px 10px;
-  border: 1px solid var(--line, #d7e3ee);
-  border-radius: 8px;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
   font-family: inherit;
   font-variant-numeric: tabular-nums;
+  background: #fff;
+  transition:
+    border-color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out);
+}
+.fields input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: var(--focus-ring);
 }
 .fields input.err {
-  border-color: var(--bad, #c62828);
+  border-color: var(--err);
 }
 .fields em {
-  color: var(--bad, #c62828);
+  color: var(--err-text);
   font-style: normal;
   font-size: 12px;
+  line-height: 1.45;
+}
+.note {
+  margin: 2px 0 12px;
 }
 .actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
 }
 .wifi {
-  border: 1px solid var(--line, #e8f1fb);
-  border-radius: 8px;
-  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
   margin-bottom: 12px;
+  background: var(--surface-2);
 }
 .wrow {
   display: flex;
   justify-content: space-between;
+  gap: 12px;
   font-size: 13px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 .wactions {
   display: flex;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 .saved {
-  font-size: 13px;
+  font-size: 12.5px;
   margin-bottom: 8px;
   display: flex;
   flex-wrap: wrap;
@@ -425,54 +420,83 @@ defineExpose({ markTouched, form, canApply })
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border: 1px solid var(--line, #d7e3ee);
-  border-radius: 10px;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: #fff;
 }
 .chip .del {
   cursor: pointer;
-  color: var(--bad, #c62828);
-  font-weight: 700;
+  color: var(--err-text);
+  font-weight: 600;
 }
 .joinbox {
   display: grid;
-  gap: 6px;
-  margin-bottom: 8px;
+  gap: 7px;
+  margin-bottom: 10px;
 }
 .joinbox input {
-  padding: 6px 10px;
-  border: 1px solid var(--line, #d7e3ee);
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
   border-radius: 8px;
+  background: #fff;
+}
+.joinbox input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: var(--focus-ring);
 }
 .werr {
-  color: var(--bad, #c62828);
+  color: var(--err-text);
   font-size: 12px;
   margin-bottom: 6px;
 }
 .scanlist {
   display: grid;
   gap: 6px;
-  max-height: 260px;
+  max-height: 240px;
   overflow: auto;
 }
 .sitem {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 6px 10px;
-  border: 1px solid var(--line, #d7e3ee);
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: transparent;
+  background: #fff;
   cursor: pointer;
   font-size: 13px;
   text-align: left;
+  transition:
+    border-color 150ms var(--ease-out),
+    background 150ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .sitem:hover {
+    border-color: var(--primary);
+    background: var(--primary-light);
+  }
 }
 .sitem.saved {
-  border-color: var(--primary, #1976d2);
+  border-color: var(--primary);
 }
 .sig {
-  color: var(--muted, #5b7186);
+  color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .mode label,
+  .sitem {
+    min-height: 44px;
+  }
+  .fields input,
+  .joinbox input {
+    height: 44px;
+  }
 }
 </style>

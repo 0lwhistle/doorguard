@@ -177,14 +177,18 @@ void page_home_create(lv_obj_t *parent)
     s_status_timer = lv_timer_create(status_timer_cb, 1000, NULL);
     status_timer_cb(NULL);              /* 创建即显示当前值,不等 1s */
 
-    lv_obj_t *menu_btn = dg_btn_create(parent, LV_SYMBOL_SETTINGS, _("菜单"));
-    lv_obj_set_size(menu_btn, 200, DG_BTN_H);
-    lv_obj_align(menu_btn, LV_ALIGN_BOTTOM_LEFT, DG_PAD, -DG_PAD);
+    /* 2026-12-12 设计稿 v2:底部双按钮铺满(314×96),菜单=纯色 40% 黑
+     * ghost + 验证=主蓝;18 圆角、底边距 44,不再用 200 宽小块 */
+    lv_obj_t *menu_btn = dg_btn_create_ghost(parent, DG_ICON_SLIDERS, _("菜单"));
+    lv_obj_set_size(menu_btn, 314, DG_BTN_H);
+    lv_obj_set_style_radius(menu_btn, 18, 0);
+    lv_obj_align(menu_btn, LV_ALIGN_BOTTOM_LEFT, 32, -44);
     lv_obj_add_event_cb(menu_btn, on_menu_btn, LV_EVENT_CLICKED, NULL);
 
-    lv_obj_t *verify_btn = dg_btn_create(parent, LV_SYMBOL_OK, _("验证"));
-    lv_obj_set_size(verify_btn, 200, DG_BTN_H);
-    lv_obj_align(verify_btn, LV_ALIGN_BOTTOM_RIGHT, -DG_PAD, -DG_PAD);
+    lv_obj_t *verify_btn = dg_btn_create_lucide(parent, DG_ICON_CHECK, _("验证"));
+    lv_obj_set_size(verify_btn, 314, DG_BTN_H);
+    lv_obj_set_style_radius(verify_btn, 18, 0);
+    lv_obj_align(verify_btn, LV_ALIGN_BOTTOM_RIGHT, -32, -44);
     lv_obj_add_event_cb(verify_btn, on_verify_btn, LV_EVENT_CLICKED, NULL);
 
     s_pump_timer = lv_timer_create(canvas_timer_cb, 20, NULL); /* 50Hz 采样:相机

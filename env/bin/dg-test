@@ -28,9 +28,11 @@ build_tests() {
     cd "$DOORGUARD_ROOT/door-guard"
     [ "$clean" = 1 ] && rm -rf "$dir"
     if [ ! -f "$dir/CMakeCache.txt" ]; then
-        cmake -B "$dir" -DDG_BUILD_TESTS=ON "$@" >/dev/null
+        cmake -B "$dir" -DDG_BUILD_TESTS=ON "$@" >/dev/null || return 1
     fi
-    cmake --build "$dir" -j"$(nproc)"
+    # 调用点写作 `build_tests ... || rc=1`(|| 列表内 set -e 失效):
+    # 编译失败必须显式返回,否则会拿旧二进制跑 ctest 造成「假通过」
+    cmake --build "$dir" -j"$(nproc)" || return 1
     ctest --test-dir "$dir" --output-on-failure
 }
 

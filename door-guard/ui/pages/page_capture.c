@@ -319,21 +319,30 @@ void page_capture_create(lv_obj_t *parent)
         }
     }
 
+    /* 标题:主页时钟同款黑底 chip 白字,顶部居中 */
     lv_obj_t *title = lv_label_create(parent);
     lv_label_set_text(title, _("人脸录入"));
     lv_obj_set_style_text_font(title, DG_FONT_TITLE, 0);
-    lv_obj_set_style_text_color(title, DG_COL_TEXT(), 0);
+    lv_obj_set_style_text_color(title, DG_COL_BG(), 0);
+    lv_obj_set_style_bg_color(title, DG_COL_SCRIM(), 0);
+    lv_obj_set_style_bg_opa(title, DG_OPA_SCRIM, 0);
+    lv_obj_set_style_radius(title, DG_RADIUS, 0);
+    lv_obj_set_style_pad_hor(title, 20, 0);
+    lv_obj_set_style_pad_ver(title, 8, 0);
+    lv_obj_set_size(title, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 20);
+    lv_obj_clear_flag(title, LV_OBJ_FLAG_CLICKABLE);
 
     s_hint = lv_label_create(parent);
     lv_obj_set_style_text_font(s_hint, DG_FONT_SUB, 0);
     /* 质量提示同样衬在预览画面上:黑底 chip(颜色按判定切换) */
     lv_obj_set_style_bg_color(s_hint, DG_COL_SCRIM(), 0);
     lv_obj_set_style_bg_opa(s_hint, DG_OPA_SCRIM, 0);
-    lv_obj_set_style_radius(s_hint, 8, 0);
+    lv_obj_set_style_radius(s_hint, DG_RADIUS, 0);
     lv_obj_set_style_pad_hor(s_hint, 14, 0);
     lv_obj_set_style_pad_ver(s_hint, 6, 0);
-    lv_obj_align(s_hint, LV_ALIGN_TOP_MID, 0, 64);
+    /* 标题改成带底色的 chip 后(高约 60,20 起),提示下移 16px 避免压住标题 */
+    lv_obj_align(s_hint, LV_ALIGN_TOP_MID, 0, 96);
 
     /* 回看照片:白底描边小窗,盖在预览之上(160×160 原尺寸) */
     s_photo = lv_image_create(parent);
@@ -343,28 +352,33 @@ void page_capture_create(lv_obj_t *parent)
     lv_image_set_inner_align(s_photo, LV_IMAGE_ALIGN_CONTAIN);
     lv_obj_set_style_border_width(s_photo, 4, 0);
     lv_obj_set_style_border_color(s_photo, DG_COL_OK(), 0);
-    lv_obj_set_style_radius(s_photo, 8, 0);
+    lv_obj_set_style_radius(s_photo, 16, 0);
     lv_obj_align(s_photo, LV_ALIGN_CENTER, 0, -80);
     lv_obj_add_flag(s_photo, LV_OBJ_FLAG_HIDDEN);
 
-    s_btn_shot = dg_btn_create(parent, LV_SYMBOL_OK, _("拍摄"));
-    lv_obj_set_size(s_btn_shot, 220, DG_BTN_H);
-    lv_obj_align(s_btn_shot, LV_ALIGN_BOTTOM_LEFT, DG_PAD, -DG_PAD);
+    /* 底部按钮:314×96、圆角 18、底边距 44;主操作主蓝,次操作 ghost */
+    s_btn_shot = dg_btn_create_lucide(parent, DG_ICON_CAMERA, _("拍摄"));
+    lv_obj_set_size(s_btn_shot, 314, DG_BTN_H);
+    lv_obj_set_style_radius(s_btn_shot, DG_BTN_RADIUS, 0);
+    lv_obj_align(s_btn_shot, LV_ALIGN_BOTTOM_LEFT, DG_PAD, -44);
     lv_obj_add_event_cb(s_btn_shot, on_shot, LV_EVENT_CLICKED, NULL);
 
-    s_btn_cancel = dg_btn_create_light(parent, NULL, _("取消"));
-    lv_obj_set_size(s_btn_cancel, 220, DG_BTN_H);
-    lv_obj_align(s_btn_cancel, LV_ALIGN_BOTTOM_RIGHT, -DG_PAD, -DG_PAD);
+    s_btn_cancel = dg_btn_create_ghost(parent, NULL, _("取消"));
+    lv_obj_set_size(s_btn_cancel, 314, DG_BTN_H);
+    lv_obj_set_style_radius(s_btn_cancel, DG_BTN_RADIUS, 0);
+    lv_obj_align(s_btn_cancel, LV_ALIGN_BOTTOM_RIGHT, -DG_PAD, -44);
     lv_obj_add_event_cb(s_btn_cancel, on_cancel, LV_EVENT_CLICKED, NULL);
 
-    s_btn_retake = dg_btn_create(parent, LV_SYMBOL_REFRESH, _("重拍"));
-    lv_obj_set_size(s_btn_retake, 220, DG_BTN_H);
-    lv_obj_align(s_btn_retake, LV_ALIGN_BOTTOM_LEFT, DG_PAD, -DG_PAD);
+    s_btn_retake = dg_btn_create_ghost(parent, DG_ICON_REFRESH, _("重拍"));
+    lv_obj_set_size(s_btn_retake, 314, DG_BTN_H);
+    lv_obj_set_style_radius(s_btn_retake, DG_BTN_RADIUS, 0);
+    lv_obj_align(s_btn_retake, LV_ALIGN_BOTTOM_LEFT, DG_PAD, -44);
     lv_obj_add_event_cb(s_btn_retake, on_retake, LV_EVENT_CLICKED, NULL);
 
-    s_btn_done = dg_btn_create(parent, LV_SYMBOL_OK, _("完成"));
-    lv_obj_set_size(s_btn_done, 220, DG_BTN_H);
-    lv_obj_align(s_btn_done, LV_ALIGN_BOTTOM_RIGHT, -DG_PAD, -DG_PAD);
+    s_btn_done = dg_btn_create_lucide(parent, DG_ICON_CHECK, _("完成"));
+    lv_obj_set_size(s_btn_done, 314, DG_BTN_H);
+    lv_obj_set_style_radius(s_btn_done, DG_BTN_RADIUS, 0);
+    lv_obj_align(s_btn_done, LV_ALIGN_BOTTOM_RIGHT, -DG_PAD, -44);
     lv_obj_add_event_cb(s_btn_done, on_done, LV_EVENT_CLICKED, NULL);
 
     s_pump_timer = lv_timer_create(canvas_timer_cb, 20, NULL); /* 50Hz 泵,同主页 */

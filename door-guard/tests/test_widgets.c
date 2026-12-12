@@ -10,9 +10,13 @@
 #include "valid_ui.h"
 #include "lvgl.h"
 #include "widgets/dg_btn.h"
+#include "widgets/dg_chip.h"
 #include "widgets/dg_kbd.h"
 #include "widgets/dg_list.h"
 #include "widgets/dg_popup.h"
+#include "widgets/dg_row.h"
+#include "widgets/dg_slider.h"
+#include "theme.h"
 
 #include <time.h>
 #include <stdio.h>
@@ -131,6 +135,33 @@ static void on_pick(void *ud, int idx)
     s_picked = idx;
 }
 
+/* ---- dg_row / dg_slider / 多选弹窗回调计数 ---- */
+static int s_row_clicks = 0;
+static void on_row(lv_event_t *e)
+{
+    (void)e;
+    s_row_clicks++;
+}
+static int s_sl_val = -1, s_sl_rel = -1;
+static void on_sl_change(void *ud, int v)
+{
+    (void)ud;
+    s_sl_val = v;
+}
+static void on_sl_release(void *ud, int v)
+{
+    (void)ud;
+    s_sl_rel = v;
+}
+static uint32_t s_multi_mask = 0xFFFFFFFFu;
+static int s_multi_confirms = 0;
+static void on_multi_confirm(void *ud, uint32_t mask)
+{
+    (void)ud;
+    s_multi_confirms++;
+    s_multi_mask = mask;
+}
+
 static void click_deep(lv_obj_t *obj)
 {
     uint32_t n = lv_obj_get_child_cnt(obj);
@@ -168,6 +199,170 @@ int main(void)
     dg_list_clear(list);
     DG_CHECK(lv_obj_get_child_cnt(list) == 0);
     printf("[W] dg_list: create/add/clear OK\n");
+
+    /* ---- dg_row:子对象顺序 / 点击穿透机制 / 值 / 副标签 / 动作 / 箭头 ---- */
+    {
+        lv_obj_t *card = dg_row_card_create(scr, 0, DG_ROW_H);
+        DG_CHECK(card != NULL);
+        lv_obj_update_layout(scr);          /* 坐标在布局后才可读 */
+        DG_CHECK(lv_obj_get_width(card) == DG_SCREEN_W - 2 * DG_PAD);
+        dg_row_cfg_t rc = { .icon = DG_ICON_INFO, .label = _("语言") };
+        lv_obj_t *row = dg_row_create(card, &rc, 0);
+        DG_CHECK(row != NULL);
+        dg_row_add_cb(row, on_row, NULL);
+        /* 行:图标块 0 / 文字列 1 / 值 2 / 箭头 3 */
+        DG_CHECK(lv_obj_get_child_cnt(row) == 4);
+        DG_CHECK(lv_obj_get_child_cnt(lv_obj_get_child(row, 1)) == 1);
+        lv_obj_t *lbl = lv_obj_get_child(lv_obj_get_child(row, 1), 0);
+        /* 点击穿透:子 label 不可点、行可点,标签文字中心的命中落在行上 */
+        DG_CHECK(!lv_obj_has_flag(lbl, LV_OBJ_FLAG_CLICKABLE));
+        DG_CHECK(lv_obj_has_flag(row, LV_OBJ_FLAG_CLICKABLE));
+        lv_obj_update_layout(scr);
+        lv_area_t la;
+        lv_obj_get_coords(lbl, &la);
+        lv_point_t p = { (la.x1 + la.x2) / 2, (la.y1 + la.y2) / 2 };
+        DG_CHECK(lv_obj_hit_test(row, &p));
+        s_row_clicks = 0;
+        lv_obj_send_event(row, LV_EVENT_CLICKED, NULL);
+        DG_CHECK(s_row_clicks == 1);
+
+        /* 值:设了显示,空串隐藏 */
+        dg_row_set_value(row, "30s");
+        DG_CHECK(strcmp(lv_label_get_text(lv_obj_get_child(row, 2)), "30s") == 0);
+        DG_CHECK(!lv_obj_has_flag(lv_obj_get_child(row, 2), LV_OBJ_FLAG_HIDDEN));
+        dg_row_set_value(row, "");
+        DG_CHECK(lv_obj_has_flag(lv_obj_get_child(row, 2), LV_OBJ_FLAG_HIDDEN));
+
+        /* 副标签:32 字节 SSID 不越出行;NULL 隐藏 */
+        dg_row_set_sub(row, "0123456789012345678901234567890");
+        lv_obj_t *sub = lv_obj_get_child(lv_obj_get_child(row, 1), 1);
+        DG_CHECK(sub != NULL);
+        DG_CHECK(!lv_obj_has_flag(sub, LV_OBJ_FLAG_HIDDEN));
+        lv_obj_update_layout(scr);
+        lv_area_t ra, sa;
+        lv_obj_get_coords(row, &ra);
+        lv_obj_get_coords(sub, &sa);
+        DG_CHECK(sa.x2 <= ra.x2 && sa.x1 >= ra.x1);
+        dg_row_set_sub(row, NULL);
+        DG_CHECK(lv_obj_has_flag(sub, LV_OBJ_FLAG_HIDDEN));
+
+        /* 动作文字:插到箭头前(原顺序 图标/文字列/值/箭头) */
+        dg_row_set_action(row, _("修改"), false);
+        DG_CHECK(lv_obj_get_child_cnt(row) == 5);
+        DG_CHECK(strcmp(lv_label_get_text(lv_obj_get_child(row, 3)), _("修改")) == 0);
+        DG_CHECK(strcmp(lv_label_get_text(lv_obj_get_child(row, 4)),
+                        DG_ICON_CHEVRON_RIGHT) == 0);
+        dg_row_set_action(row, NULL, false);
+        DG_CHECK(lv_obj_get_child_cnt(row) == 5);   /* 懒建对象保留,隐藏 */
+
+        /* 箭头开关 / 禁用态(动作 label 仍占第 3 位,箭头在第 4 位) */
+        dg_row_set_chevron(row, false);
+        DG_CHECK(lv_obj_has_flag(lv_obj_get_child(row, 4), LV_OBJ_FLAG_HIDDEN));
+        dg_row_set_chevron(row, true);
+        DG_CHECK(!lv_obj_has_flag(lv_obj_get_child(row, 4), LV_OBJ_FLAG_HIDDEN));
+        dg_row_set_enabled(row, false);
+        DG_CHECK(!lv_obj_has_flag(row, LV_OBJ_FLAG_CLICKABLE));
+        DG_CHECK(lv_obj_has_flag(lv_obj_get_child(row, 4), LV_OBJ_FLAG_HIDDEN));
+        DG_CHECK(lv_obj_has_flag(lv_obj_get_child(row, 3), LV_OBJ_FLAG_HIDDEN));
+        dg_row_set_enabled(row, true);
+        DG_CHECK(lv_obj_has_flag(row, LV_OBJ_FLAG_CLICKABLE));
+        printf("[W] dg_row: 结构/穿透/值/副标签/动作/禁用 OK\n");
+
+        /* no_chevron:创建即隐藏箭头 */
+        dg_row_cfg_t rc2 = { .icon = DG_ICON_INFO, .label = _("语言"),
+                             .no_chevron = true };
+        lv_obj_t *row2 = dg_row_create(card, &rc2, DG_ROW_H);
+        DG_CHECK(lv_obj_has_flag(lv_obj_get_child(row2, 3), LV_OBJ_FLAG_HIDDEN));
+        /* 重新启用也不把箭头放回来(no_chevron 语义保持) */
+        dg_row_set_enabled(row2, false);
+        dg_row_set_enabled(row2, true);
+        DG_CHECK(lv_obj_has_flag(lv_obj_get_child(row2, 3), LV_OBJ_FLAG_HIDDEN));
+        printf("[W] dg_row: no_chevron OK\n");
+    }
+
+    /* ---- dg_chip:创建 / 改文字 / 改样式后对象仍在 ---- */
+    {
+        lv_obj_t *chip = dg_chip_create(scr, _("管理员"), DG_CHIP_PRIMARY);
+        DG_CHECK(chip != NULL);
+        DG_CHECK(strcmp(lv_label_get_text(chip), _("管理员")) == 0);
+        dg_chip_set_text(chip, _("非管理员"));
+        DG_CHECK(strcmp(lv_label_get_text(chip), _("非管理员")) == 0);
+        dg_chip_set_style(chip, DG_CHIP_ERR);
+        DG_CHECK(lv_color_eq(lv_obj_get_style_bg_color(chip, 0), DG_COL_ERR_BG()));
+        DG_CHECK(lv_color_eq(lv_obj_get_style_text_color(chip, 0), DG_COL_ERR()));
+        DG_CHECK(!lv_obj_has_flag(chip, LV_OBJ_FLAG_CLICKABLE));
+        printf("[W] dg_chip: create/set_text/set_style OK\n");
+    }
+
+    /* ---- dg_slider:拖到最小/最大,回调收到对应值 ---- */
+    {
+        dg_slider_card_cfg_t sc = {
+            .icon = DG_ICON_SMILE, .label = _("活体检测阈值"),
+            .hint = _("请正对摄像头"), .min = 0, .max = 100, .value = 50,
+            .on_change = on_sl_change, .on_release = on_sl_release,
+        };
+        lv_obj_t *card = dg_slider_card_create(scr, &sc, 0);
+        DG_CHECK(card != NULL);
+        lv_obj_t *sld = NULL;
+        for (uint32_t i = 0; i < lv_obj_get_child_cnt(card); i++) {
+            lv_obj_t *c = lv_obj_get_child(card, i);
+            if (lv_obj_check_type(c, &lv_slider_class))
+                sld = c;
+        }
+        DG_CHECK(sld != NULL);
+        DG_CHECK(lv_obj_get_height(card) == 201);        /* 说明 1 行 */
+        lv_slider_set_value(sld, 0, LV_ANIM_OFF);
+        lv_obj_send_event(sld, LV_EVENT_VALUE_CHANGED, NULL);
+        DG_CHECK(s_sl_val == 0);
+        /* 行内值文本必须跟随拖动/松手(回调里取错父对象时这里会停在 50) */
+        DG_CHECK(strcmp(lv_label_get_text(lv_obj_get_child(lv_obj_get_child(card, 0), 2)),
+                        "0") == 0);
+        lv_slider_set_value(sld, 100, LV_ANIM_OFF);
+        lv_obj_send_event(sld, LV_EVENT_RELEASED, NULL);
+        DG_CHECK(s_sl_rel == 100);
+        DG_CHECK(strcmp(lv_label_get_text(lv_obj_get_child(lv_obj_get_child(card, 0), 2)),
+                        "100") == 0);
+        dg_slider_card_set_value(card, 42);
+        DG_CHECK(strcmp(lv_label_get_text(lv_obj_get_child(lv_obj_get_child(card, 0), 2)),
+                        "42") == 0);
+        printf("[W] dg_slider: 最小/最大回调 + 值文本 OK\n");
+    }
+
+    /* ---- dg_list_add_row2:3 条计数 + 8 条 31 字节 ID 不越出列表 ---- */
+    {
+        static char ids[8][32];
+        lv_obj_t *l2 = dg_list_create(scr);
+        for (int i = 0; i < 3; i++) {
+            dg_list_row2_t r = { .main = "12-12 10:00:00", .tag = _("通过"),
+                                 .tag_style = DG_CHIP_OK, .sub = "ID 10001 张伟",
+                                 .meta = _("密码") };
+            dg_list_add_row2(l2, &r);
+        }
+        DG_CHECK(lv_obj_get_child_cnt(l2) == 3);
+        dg_list_clear(l2);
+        DG_CHECK(lv_obj_get_child_cnt(l2) == 0);
+        for (int i = 0; i < 8; i++) {
+            snprintf(ids[i], sizeof(ids[i]), "%031d", i);   /* 31 字节 ID */
+            dg_list_row2_t r = { .main = ids[i], .sub = ids[i], .meta = _("指纹") };
+            dg_list_add_row2(l2, &r);
+        }
+        DG_CHECK(lv_obj_get_child_cnt(l2) == 8);
+        lv_obj_update_layout(scr);
+        lv_area_t larea;
+        lv_obj_get_coords(l2, &larea);
+        for (uint32_t i = 0; i < 8; i++) {
+            lv_obj_t *row = lv_obj_get_child(l2, i);
+            lv_obj_t *line2 = lv_obj_get_child(row, 1);
+            lv_area_t ra, ma, sa;
+            lv_obj_get_coords(row, &ra);
+            lv_obj_get_coords(lv_obj_get_child(row, 0), &ma);
+            lv_obj_get_coords(lv_obj_get_child(line2, 0), &sa);
+            DG_CHECK(ra.x2 <= larea.x2 && ra.x1 >= larea.x1);
+            DG_CHECK(ma.x2 <= ra.x2 && sa.x2 <= ra.x2);
+        }
+        dg_list_clear(l2);
+        printf("[W] dg_list_add_row2: 计数 + 长文本不越界 OK\n");
+    }
 
     /* ---- 键盘:数字页 / 字母页 / 切页 / ⇧ 大小写 ---- */
     dg_kbd_ops_t ops = { .on_key = k_on_key, .on_backspace = k_on_bs,
@@ -382,6 +577,36 @@ int main(void)
     DG_CHECK(strcmp(dg_ui_ic_btn_text(false),   _("录入")) == 0);
     DG_CHECK(strcmp(dg_ui_ic_btn_text(true),    _("修改")) == 0);
     printf("[W] valid_ui 按钮文案:未录=录入 / 已录=修改 OK\n");
+
+    /* ---- 多选弹窗:点一下切换勾选,确定拿到的 mask 正确;未启用项点了不变 ---- */
+    {
+        const char *const items[] = { _("人脸"), _("指纹"), _("密码") };
+        static const bool en[] = { true, true, false };
+        static const bool ck[] = { true, false, false };
+        s_multi_confirms = 0;
+        s_multi_mask = 0xFFFFFFFFu;
+        const dg_popup_multi_cfg_t mc = {
+            .title = _("验证方式"), .items = items, .enabled = en,
+            .checked = ck, .cnt = 3, .on_confirm = on_multi_confirm,
+        };
+        dg_popup_multi(&mc);
+        DG_CHECK(dg_popup_active());
+        lv_obj_t *mask = lv_obj_get_child(lv_layer_top(), 0);
+        lv_obj_t *card = lv_obj_get_child(mask, 0);
+        DG_CHECK(lv_obj_get_child_cnt(card) == 5);   /* 标题 + 3 行 + 按钮行 */
+        lv_obj_t *r0 = lv_obj_get_child(card, 1);
+        lv_obj_t *r1 = lv_obj_get_child(card, 2);
+        lv_obj_t *r2 = lv_obj_get_child(card, 3);
+        lv_obj_send_event(r0, LV_EVENT_CLICKED, NULL);   /* 人脸:勾 → 取消 */
+        lv_obj_send_event(r2, LV_EVENT_CLICKED, NULL);   /* 密码:禁用,不变 */
+        lv_obj_send_event(r1, LV_EVENT_CLICKED, NULL);   /* 指纹:未勾 → 勾上 */
+        lv_obj_t *ops = lv_obj_get_child(card, 4);
+        lv_obj_send_event(lv_obj_get_child(ops, 0), LV_EVENT_CLICKED, NULL);
+        DG_CHECK(s_multi_confirms == 1);
+        DG_CHECK(s_multi_mask == 2u);                    /* 只剩第 1 位(指纹) */
+        DG_CHECK(!dg_popup_active());
+        printf("[W] dg_popup multi: toggle/mask/未启用项 OK\n");
+    }
 
     /* ---- 刷新泵:渲染流程真跑过(flush 有次数) ---- */
     pump(100);

@@ -1,37 +1,64 @@
 /*
- * tokens.css — 设计变量(色值唯一来源)
+ * tokens.css — 设计变量（色值唯一来源）
  *
- * 与设备端 ui/theme.h 同一套蓝白主题色:上位机与 5 寸屏看起来是同一个产品。
- * 改色值只改这里(组件里禁止写裸色值)。
+ * 与设备端 ui/theme.h 同一套蓝白主题：上位机与 5 寸屏看起来是同一个产品。
+ * 方向 2026-12：Precision Blue（精致蓝白）——品牌蓝下沉、中性色偏冷、
+ * 状态色只表状态。改色值只改这里（组件里禁止写裸色值）。
  */
 :root {
-  /* 主色(对应 theme.h DG_COLOR_*) */
-  --primary: #1e88e5;
-  --primary-dark: #1565c0;
-  --primary-light: #e3f2fd;
-  --bg: #f4f8fd;
-  --card: #ffffff;
-  --text: #212121;
-  --muted: #6b7a8c;
-  --ok: #2e7d32;
-  --err: #c62828;
-  --warn: #f9a825;
-  --line: #e1eaf4;
+  /* 品牌蓝（对应 theme.h DG_COLOR_PRIMARY 系列） */
+  --primary: #2563eb;
+  --primary-dark: #1d4ed8;
+  --primary-deep: #1e40af;
+  --primary-light: #eff4ff;
+  --primary-100: #dbe7ff;
 
-  /* 语义色(派生) */
-  --ok-bg: #e8f5e9;
-  --err-bg: #fdecea;
-  --warn-bg: #fff8e1;
-  --warn-line: #ffe082;
-  --warn-text: #8d6e00;
+  /* 中性色 */
+  --bg: #f4f7fb;
+  --card: #ffffff;
+  --text: #0b1220;
+  --muted: #667085;
+  --line: #e4e7ec;
+  --line-strong: #d0d5dd;
+  --surface-2: #f7f9fc;
+  --surface-3: #eef3f9;
+
+  /* 状态色 */
+  --ok: #12b76a;
+  --err: #f04438;
+  --warn: #f79009;
+  --ok-bg: #ecfdf3;
+  --err-bg: #fef3f2;
+  --warn-bg: #fffaeb;
+  --warn-line: #fedf89;
+  --warn-text: #93370d;
+  --ok-text: #067647;
+  --err-text: #b42318;
+  /* 实心底色（白字按钮/徽章用，保证文字对比度） */
+  --ok-strong: #067647;
+  --err-strong: #b42318;
+  --warn-strong: #b54708;
+  --ok-deep: #05603a;
+  --err-deep: #912018;
+  --warn-deep: #7a2e0e;
+
+  /* 暗色媒体区（监控画面/登录品牌区） */
+  --ink-900: #0b1220;
+  --ink-800: #101828;
+  --video-bg: #0b1622;
+  --video-text: #cfe8ff;
+  --video-err: #ffd7d7;
 
   /* 形状与阴影 */
-  --radius: 14px;
+  --radius: 16px;
   --radius-sm: 10px;
+  --radius-lg: 20px;
   --radius-pill: 999px;
-  --shadow: 0 2px 10px rgba(21, 101, 192, 0.08);
-  --shadow-hover: 0 8px 24px rgba(21, 101, 192, 0.16);
-  --shadow-float: 0 12px 40px rgba(21, 101, 192, 0.14);
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-hover: 0 8px 24px rgba(16, 24, 40, 0.08);
+  --shadow-float: 0 12px 40px rgba(16, 24, 40, 0.12);
+  --shadow-md: 0 1px 3px rgba(16, 24, 40, 0.08), 0 8px 24px rgba(16, 24, 40, 0.06);
+  --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.16);
 
   /* 版式 */
   --font: system-ui, -apple-system, 'Segoe UI', 'Noto Sans SC', 'PingFang SC',
@@ -39,7 +66,15 @@
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* 布局 */
-  --sidebar-w: 232px;
-  --content-max: 1180px;
+  --sidebar-w: 248px;
+  --content-max: 1240px;
+  --header-h: 62px;
   --gap: 16px;
+
+  /* 动效 */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --dur-press: 140ms;
+  --dur-ui: 180ms;
+  --dur-enter: 240ms;
 }

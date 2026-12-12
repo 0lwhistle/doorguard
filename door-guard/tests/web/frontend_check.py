@@ -9,7 +9,8 @@
   2. 资源表里的路径 / MIME / 声明长度与实际文件一致,index.html 只引用表内资源
   3. 前端 api/endpoints.js 的每个接口路径都在 web_server.c 里有路由
   4. 分层纪律:fetch 只允许出现在 src/api/;components/ 不得 import stores/ 或 api/
-     (模块化不是口号——这条把它变成可执行的约束)
+     (模块化不是口号——这条把它变成可执行的约束);旧品牌/旧状态色不得硬编码,
+     换肤只改 styles/tokens.css
   5. 产物体积预算(app.js ≤ 300KB、app.css ≤ 60KB):防止误引入 UI 框架
   6. 产物里没有外部 http(s) 资源(设备可能在无外网的局域网里)
 用法:python3 frontend_check.py [door-guard 根]
@@ -103,6 +104,13 @@ if not api_paths:
 print(f"[3] 接口:{api_paths}")
 
 # ---- 4. 分层纪律(把"模块化"变成可执行约束) ----
+# 旧品牌/旧状态色不得硬编码:换肤只改 tokens.css,组件里一律用变量。
+# 这里只拦历史色值(不拦 #fff / 半透明白黑覆盖层),避免误伤正常的遮罩写法。
+OLD_COLORS = (
+    "#1e88e5", "#1565c0", "#42a5f5", "#1976d2", "#dcebfa",
+    "#2e7d32", "#c62828", "#f9a825",
+    "rgba(21, 101, 192", "rgba(30, 136, 229", "rgba(25, 118, 210",
+)
 srcdir = os.path.join(FRONT, "src")
 for dirpath, _dirs, files in os.walk(srcdir):
     for name in files:
@@ -120,7 +128,11 @@ for dirpath, _dirs, files in os.walk(srcdir):
                 fails.append(f"{rel} 引用了 api/:展示组件不得直接取数")
         if rel.startswith("stores/") and "from '../components/" in body:
             fails.append(f"{rel} 引用了组件:状态层不得依赖视图")
-print("[4] 分层:fetch/stores/components 依赖方向已检查")
+        low = body.lower()
+        for c in OLD_COLORS:
+            if c in low:
+                fails.append(f"{rel} 硬编码旧色值 {c}:请改用 tokens.css 变量")
+print("[4] 分层:fetch/stores/components 依赖方向与旧色值已检查")
 
 # ---- 5. 体积预算 ----
 js_bytes = sizes.get("/assets/app.js", 0)

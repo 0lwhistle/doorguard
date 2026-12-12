@@ -1,9 +1,9 @@
 /*
  * page_users.c — 用户管理列表(spec-ui §3.3)
  *
- * 2026-09-21 重做:本页只做“列表 + 入口”——行点击进 user_edit 编辑页
- * (增改同一模板,见 page_user_edit.c),“添加”输入 ID 后也进同一编辑页。
- * 旧的行内二级菜单(权限/删除)与三步入库流已并入编辑页。
+ * 2026-12-12 设计稿 v2:6 条/页、行高 96、头像 40、姓名 30 + LONG_DOT、
+ * 副标题只显示 ID、角色 tag + 编辑 + 箭头;底部翻页保留,添加移到右上。
+ * 本页行是专用行(不复用 dg_list_add_row:logs 也在用 dg_list)。
  */
 #include "dg_log.h"
 #include "enroll_service.h"
@@ -14,7 +14,6 @@
 #include "presenters/presenter_user_edit.h"
 #include "widgets/dg_avatar.h"
 #include "widgets/dg_btn.h"
-#include "widgets/dg_list.h"
 #include "widgets/dg_popup.h"
 #include "valid_ui.h"
 
@@ -33,11 +32,108 @@ static enroll_user_row_t s_rows[USERS_PAGE_SIZE];     /* 本页行数据(服务�
 static void refresh_list(void);
 static void on_row_click(lv_event_t *e);
 
+/* 行内文字/图标不可点击:整行是唯一命中目标 */
+static lv_obj_t *plain_child(lv_obj_t *parent)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    return o;
+}
+
+static lv_obj_t *label_child(lv_obj_t *parent)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_clear_flag(l, LV_OBJ_FLAG_CLICKABLE);
+    return l;
+}
+
+static void role_tag(lv_obj_t *row, int role)
+{
+    lv_obj_t *tag = label_child(row);
+    lv_label_set_text(tag, ui_role_name(role));
+    lv_obj_set_style_text_font(tag, DG_FONT_SUB, 0);
+    lv_obj_set_style_pad_hor(tag, 9, 0);
+    lv_obj_set_style_pad_ver(tag, 3, 0);
+    lv_obj_set_style_radius(tag, 8, 0);
+    lv_obj_set_style_bg_opa(tag, LV_OPA_COVER, 0);
+    if (role == 2) {
+        lv_obj_set_style_bg_color(tag, lv_color_hex(0xFEF3F2), 0);
+        lv_obj_set_style_text_color(tag, DG_COL_ERR(), 0);
+    } else if (role == 1) {
+        lv_obj_set_style_bg_color(tag, DG_COL_BG_LIGHT(), 0);
+        lv_obj_set_style_text_color(tag, lv_color_hex(0x1E40AF), 0);
+    } else {
+        lv_obj_set_style_bg_color(tag, DG_COL_SURFACE(), 0);
+        lv_obj_set_style_text_color(tag, DG_COL_TEXT_SUB(), 0);
+    }
+}
+
+static lv_obj_t *user_row_create(uint32_t i)
+{
+    lv_obj_t *row = lv_obj_create(s_list);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_PCT(100), DG_ROW_H);
+    lv_obj_align(row, LV_ALIGN_TOP_MID, 0, (int32_t)i * DG_ROW_H);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);   /* 卡片白底,行透明 */
+    lv_obj_set_style_pad_hor(row, 20, 0);
+    lv_obj_set_style_pad_column(row, 16, 0);
+    lv_obj_set_style_border_width(row, 1, 0);
+    lv_obj_set_style_border_color(row, DG_COL_BORDER(), 0);
+    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    const lv_image_dsc_t *icon = dg_avatar_get(s_rows[i].user_id, DG_AVATAR_THUMB);
+    if (!icon)
+        icon = dg_avatar_default(DG_AVATAR_THUMB);
+    lv_obj_t *img = lv_image_create(row);
+    lv_obj_clear_flag(img, LV_OBJ_FLAG_CLICKABLE);
+    lv_image_set_src(img, icon);
+    lv_obj_set_size(img, 40, 40);
+
+    lv_obj_t *txt = plain_child(row);
+    lv_obj_set_flex_flow(txt, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(txt, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_flex_grow(txt, 1);
+
+    lv_obj_t *name = label_child(txt);
+    lv_label_set_text(name, s_rows[i].user_name);
+    lv_obj_set_style_text_font(name, DG_FONT_CN, 0);
+    lv_obj_set_style_text_color(name, DG_COL_TEXT(), 0);
+    lv_obj_set_width(name, 360);
+    lv_obj_set_height(name, 36);   /* 固定单行高度,DOTS 才会在宽度溢出时截断 */
+    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+
+    lv_obj_t *uid = label_child(txt);
+    lv_label_set_text_fmt(uid, "ID %s", s_rows[i].user_id);
+    lv_obj_set_style_text_font(uid, DG_FONT_SUB, 0);
+    lv_obj_set_style_text_color(uid, DG_COL_TEXT_SUB(), 0);
+    lv_obj_set_style_pad_top(uid, 2, 0);
+
+    role_tag(row, s_rows[i].role);
+
+    lv_obj_t *edit = label_child(row);
+    lv_label_set_text(edit, _("编辑"));
+    lv_obj_set_style_text_font(edit, DG_FONT_SUB, 0);
+    lv_obj_set_style_text_color(edit, DG_COL_TEXT_SUB(), 0);
+
+    lv_obj_t *chev = label_child(row);
+    lv_label_set_text(chev, DG_ICON_CHEVRON_RIGHT);
+    lv_obj_set_style_text_font(chev, DG_FONT_ICON, 0);
+    lv_obj_set_style_text_color(chev, DG_COL_CHEV(), 0);
+
+    lv_obj_add_event_cb(row, on_row_click, LV_EVENT_CLICKED, NULL);
+    return row;
+}
+
 static void refresh_list(void)
 {
     if (!s_list)
         return;
-    dg_list_clear(s_list);
+    lv_obj_clean(s_list);
 
     /* 列表数据一次取齐(user_id 字典序本页 + 总数);行数据不再逐个
      * db_user_get——此前 UI 三连调 count/list_ids/get 的读路径已收口
@@ -47,32 +143,12 @@ static void refresh_list(void)
                                  USERS_PAGE_SIZE, &n, &s_total) != DG_OK)
         return;
     for (uint32_t i = 0; i < n; i++) {
-        /* 全部参数带精度上限:-O3 的 -Wformat-truncation=2 对未知长度 %s
-         * 按最坏情况建模必告警;上限只影响展示,uid/角色名实际远短于此 */
-        char rowtxt[DG_UID_LEN + DG_NAME_LEN + 32];
-        snprintf(rowtxt, sizeof(rowtxt), "%.*s %.*s [%.24s]",
-                 DG_UID_LEN - 1, s_rows[i].user_id,
-                 DG_NAME_LEN - 1, s_rows[i].user_name,
-                 ui_role_name(s_rows[i].role));
-        /* 整块拷贝(dst/src 同为 char[DG_UID_LEN]):等价且绕开格式分析误报 */
+        /* 整块拷贝(dst/src 同为 char[DG_UID_LEN]) */
         memcpy(s_row_uids[i], s_rows[i].user_id, DG_UID_LEN);
-        /* 行首头像缩略图(40×40,libjpeg 1/4 缩放解码 + 控件内缓存);
-         * 未录人脸给默认占位图标(与真实头像同规格),不再行首空白 */
-        const lv_image_dsc_t *icon = dg_avatar_get(s_rows[i].user_id,
-                                                   DG_AVATAR_THUMB);
-        if (!icon)
-            icon = dg_avatar_default(DG_AVATAR_THUMB);
-        lv_obj_t *row = dg_list_add_row(s_list, icon, rowtxt, on_row_click);
+        lv_obj_t *row = user_row_create(i);
         lv_obj_set_user_data(row, s_row_uids[i]);
-        /* 编辑入口必须「看得见」:行点击=编辑是无形交互,用户找不到怎么改
-         * (2026-09-22 反馈「看不到编辑选项」)。行右侧常驻提示,整行可点 */
-        lv_obj_t *hint = lv_label_create(row);
-        lv_label_set_text(hint, _("编辑"));
-        lv_obj_set_style_text_font(hint, DG_FONT_SUB, 0);
-        lv_obj_set_style_text_color(hint, DG_COL_TEXT(), 0);
-        lv_obj_set_style_text_opa(hint, LV_OPA_70, 0);
-        lv_obj_align(hint, LV_ALIGN_RIGHT_MID, -12, 0);
-        lv_obj_clear_flag(hint, LV_OBJ_FLAG_CLICKABLE);
+        if (i + 1 == n)
+            lv_obj_set_style_border_width(row, 0, 0);
     }
     if (s_title) {
         char t[40];
@@ -140,36 +216,49 @@ static void on_next_page(lv_event_t *e)
 void page_users_create(lv_obj_t *parent)
 {
     DG_LOGI("[USERS]", "page create");
+    lv_obj_set_style_bg_color(parent, DG_COL_BG(), 0);
+    lv_obj_set_style_bg_opa(parent, LV_OPA_COVER, 0);
 
     s_title = lv_label_create(parent);
     lv_obj_set_style_text_font(s_title, DG_FONT_TITLE, 0);
     lv_obj_set_style_text_color(s_title, DG_COL_TEXT(), 0);
     lv_obj_align(s_title, LV_ALIGN_TOP_MID, 0, 20);
 
-    s_list = dg_list_create(parent);
-    lv_obj_set_size(s_list, DG_SCREEN_W - 2 * DG_PAD, 700);
-    lv_obj_align(s_list, LV_ALIGN_TOP_MID, 0, 80);
-
-    lv_obj_t *add = dg_btn_create(parent, NULL, _("添加"));
-    lv_obj_set_size(add, 180, DG_BTN_H);
-    lv_obj_align(add, LV_ALIGN_BOTTOM_LEFT, DG_PAD, -DG_PAD);
-    lv_obj_add_event_cb(add, on_add, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *prev = dg_btn_create_light(parent, LV_SYMBOL_LEFT, _("上一页"));
-    lv_obj_set_size(prev, 150, DG_BTN_H);
-    lv_obj_align(prev, LV_ALIGN_BOTTOM_MID, -85, -DG_PAD);
-    lv_obj_add_event_cb(prev, on_prev_page, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *next = dg_btn_create_light(parent, LV_SYMBOL_RIGHT, _("下一页"));
-    lv_obj_set_size(next, 150, DG_BTN_H);
-    lv_obj_align(next, LV_ALIGN_BOTTOM_MID, 85, -DG_PAD);
-    lv_obj_add_event_cb(next, on_next_page, LV_EVENT_CLICKED, NULL);
-
-    /* 统一导航:返回固定左上角 */
-    lv_obj_t *back = dg_btn_create_light(parent, LV_SYMBOL_LEFT, _("返回"));
+    /* 左上返回 */
+    lv_obj_t *back = dg_btn_create_light_lucide(parent, DG_ICON_ARROW_LEFT, _("返回"));
     lv_obj_set_size(back, 150, 64);
     lv_obj_align(back, LV_ALIGN_TOP_LEFT, DG_PAD, 16);
     lv_obj_add_event_cb(back, on_back_page, LV_EVENT_CLICKED, NULL);
+
+    /* 右上添加(72×72 图标按钮,无文字) */
+    lv_obj_t *add = dg_btn_create_lucide(parent, DG_ICON_PLUS, "");
+    lv_obj_set_size(add, 72, 72);
+    lv_obj_set_style_radius(add, 18, 0);
+    lv_obj_align(add, LV_ALIGN_TOP_RIGHT, -DG_PAD, 16);
+    lv_obj_add_event_cb(add, on_add, LV_EVENT_CLICKED, NULL);
+
+    /* 列表容器:688×660,96 起步;6×96 落在内 */
+    s_list = lv_obj_create(parent);
+    lv_obj_remove_style_all(s_list);
+    lv_obj_set_size(s_list, DG_SCREEN_W - 2 * DG_PAD, 660);
+    lv_obj_align(s_list, LV_ALIGN_TOP_MID, 0, 96);
+    lv_obj_set_style_bg_color(s_list, DG_COL_BG(), 0);
+    lv_obj_set_style_bg_opa(s_list, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_list, 1, 0);
+    lv_obj_set_style_border_color(s_list, DG_COL_BORDER(), 0);
+    lv_obj_set_style_radius(s_list, 24, 0);
+    lv_obj_set_style_pad_all(s_list, 0, 0);
+
+    /* 底部翻页(上一页/下一页,64 高) */
+    lv_obj_t *prev = dg_btn_create_light_lucide(parent, DG_ICON_ARROW_LEFT, _("上一页"));
+    lv_obj_set_size(prev, 150, 64);
+    lv_obj_align(prev, LV_ALIGN_BOTTOM_MID, -85, -DG_PAD);
+    lv_obj_add_event_cb(prev, on_prev_page, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *next = dg_btn_create_light_lucide(parent, DG_ICON_CHEVRON_RIGHT, _("下一页"));
+    lv_obj_set_size(next, 150, 64);
+    lv_obj_align(next, LV_ALIGN_BOTTOM_MID, 85, -DG_PAD);
+    lv_obj_add_event_cb(next, on_next_page, LV_EVENT_CLICKED, NULL);
 
     refresh_list();
 }
@@ -178,5 +267,6 @@ void page_users_destroy(void)
 {
     s_list = NULL;
     s_title = NULL;
-    DG_LOGI("[USERS]", "page destroy");
+    s_page = 0;
+    s_total = 0;
 }

@@ -21,6 +21,10 @@
  * 踢回主页(2026-10-12 用户反馈的真因)。
  *
  * 分层:纯视图 + 页内小状态机;动作经 bridge,数据经 enroll_service 快照。
+ *
+ * 2026-12-12 第三批重排:副标题 + 一张三行卡片(dg_row,值 + 动作文字 +
+ * 箭头),录入引导窗改白卡片(112 图标块 + 40 档阶段提示 + 26 小字 + 取消),
+ * 去掉原先用 5 个 arc 拼的指纹图标。状态机、5s 计时、bridge_busy 不变。
  */
 #include "page_finger_set.h"
 #include "bridge/bridge.h"
@@ -37,6 +41,7 @@
 #include "valid_ui.h"
 #include "widgets/dg_btn.h"
 #include "widgets/dg_popup.h"
+#include "widgets/dg_row.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -47,8 +52,7 @@
 
 static char s_uid[DG_UID_LEN];
 
-static lv_obj_t *s_val[SLOT_N];           /* 槽位状态文本 */
-static lv_obj_t *s_btn[SLOT_N];           /* 槽位动作按钮(录入/删除/隐藏) */
+static lv_obj_t *s_row[SLOT_N];           /* 槽位行(整行可点:录入/删除) */
 static int32_t   s_pages[SLOT_N];         /* 已录槽位的 PageID(删除用) */
 static uint32_t  s_cnt;                   /* 已录枚数 */
 
@@ -75,35 +79,26 @@ static const char *slot_title(int i)
 
 /* ---- 引导窗 ---- */
 
-/* 指纹图标:同心弧圈(LVGL arc 拼出,零图片资源;蓝白主题主蓝) */
-static lv_obj_t *fp_icon_create(lv_obj_t *parent, lv_coord_t y)
+/* 图标块:112×112 浅蓝底、圆角 28,内放 56 档指纹图标(去掉旧版 5 个 arc) */
+static lv_obj_t *icon_block_create(lv_obj_t *parent)
 {
-    static const int16_t dia[5] = { 190, 150, 110, 70, 34 };
-    static const int16_t span[5] = { 300, 250, 280, 220, 360 };
-    static const int16_t rot[5] = { 30, 200, 120, 330, 0 };
-
     lv_obj_t *box = lv_obj_create(parent);
     lv_obj_remove_style_all(box);
-    lv_obj_set_size(box, 200, 200);
-    lv_obj_align(box, LV_ALIGN_TOP_MID, 0, y);
     lv_obj_clear_flag(box, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(box, 112, 112);
+    lv_obj_set_style_bg_color(box, DG_COL_ICON_BG(), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(box, 28, 0);
+    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
 
-    for (int i = 0; i < 5; i++) {
-        lv_obj_t *arc = lv_arc_create(box);
-        lv_obj_remove_style_all(arc);     /* 干掉主题底/边,只留指示弧 */
-        lv_obj_set_size(arc, dia[i], dia[i]);
-        lv_obj_align(arc, LV_ALIGN_CENTER, 0, 0);
-        lv_arc_set_rotation(arc, rot[i]);
-        lv_arc_set_bg_angles(arc, 0, span[i]);
-        lv_arc_set_range(arc, 0, 100);
-        lv_arc_set_value(arc, 100);
-        lv_obj_set_style_arc_opa(arc, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_arc_color(arc, lv_color_hex(DG_COLOR_PRIMARY),
-                                   LV_PART_INDICATOR);
-        lv_obj_set_style_arc_width(arc, 7, LV_PART_INDICATOR);
-        lv_obj_set_style_arc_rounded(arc, true, LV_PART_INDICATOR);
-        lv_obj_clear_flag(arc, LV_OBJ_FLAG_CLICKABLE);
-    }
+    lv_obj_t *ico = lv_label_create(box);
+    lv_obj_clear_flag(ico, LV_OBJ_FLAG_CLICKABLE);
+    lv_label_set_text(ico, DG_ICON_FINGERPRINT);
+    lv_obj_set_style_text_font(ico, DG_FONT_ICON_LG, 0);
+    lv_obj_set_style_text_color(ico, DG_COLOR_PRIM(), 0);
     return box;
 }
 
@@ -226,18 +221,16 @@ static void refresh_slots(void)
         s_cnt = 0;
 
     for (int i = 0; i < SLOT_N; i++) {
-        if (!s_val[i])
+        if (!s_row[i])
             continue;
         if ((uint32_t)i < s_cnt) {
-            lv_label_set_text(s_val[i], _("已录入"));
-            dg_btn_set_label(s_btn[i], _("删除"));
-            lv_obj_clear_flag(s_btn[i], LV_OBJ_FLAG_HIDDEN);
+            dg_row_set_value(s_row[i], _("已录入"));
+            dg_row_set_action(s_row[i], _("删除"), true);
         } else {
             /* 空槽都可录:不强制顺序;新指纹落在最靠前空槽(呈现序,模组
              * 只能追加),录入完成后本页刷新即见真位次(2026-10-04) */
-            lv_label_set_text(s_val[i], _("未录入"));
-            dg_btn_set_label(s_btn[i], _("录入"));
-            lv_obj_clear_flag(s_btn[i], LV_OBJ_FLAG_HIDDEN);
+            dg_row_set_value(s_row[i], _("未录入"));
+            dg_row_set_action(s_row[i], _("录入"), false);
         }
     }
 }
@@ -253,10 +246,10 @@ static void apply_del(void *ud, int idx)
 
 static void on_slot_btn(lv_event_t *e)
 {
-    lv_obj_t *btn = lv_event_get_target(e);
+    lv_obj_t *row = lv_event_get_target(e);
     int slot = -1;
     for (int i = 0; i < SLOT_N; i++)
-        if (s_btn[i] == btn)
+        if (s_row[i] == row)
             slot = i;
     if (slot < 0 || s_enrolling)
         return;
@@ -325,38 +318,22 @@ void page_finger_set_evt(const ui_evt_t *evt)
 
 /* ---- 页面装配 ---- */
 
-static lv_obj_t *slot_row(lv_obj_t *parent, int i, lv_coord_t y)
+/* 一张三行卡片:卡片 y=132 高 288,行中心 180/276/372;整行可点 */
+static void slot_card_create(lv_obj_t *parent)
 {
-    lv_obj_t *row = lv_obj_create(parent);
-    lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, DG_SCREEN_W - 2 * DG_PAD, 96);
-    lv_obj_set_pos(row, DG_PAD, y);
-    lv_obj_set_style_bg_color(row, DG_COL_BG_LIGHT(), 0);
-    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(row, DG_RADIUS, 0);
-    lv_obj_set_style_border_width(row, 2, 0);
-    lv_obj_set_style_border_color(row, DG_COL_BG(), 0);
-    lv_obj_set_style_border_opa(row, DG_OPA_CARD_LINE, 0);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t *lbl = lv_label_create(row);
-    lv_label_set_text(lbl, slot_title(i));
-    lv_obj_set_style_text_font(lbl, DG_FONT_SUB, 0);
-    lv_obj_set_style_text_color(lbl, DG_COL_TEXT(), 0);
-    lv_obj_align(lbl, LV_ALIGN_LEFT_MID, 16, 0);
-
-    lv_obj_t *val = lv_label_create(row);
-    lv_obj_set_style_text_font(val, DG_FONT_CN, 0);
-    lv_obj_set_style_text_color(val, DG_COL_TEXT(), 0);
-    lv_obj_align(val, LV_ALIGN_LEFT_MID, DG_VALUE_X, 0);
-    s_val[i] = val;
-
-    lv_obj_t *btn = dg_btn_create_light(row, NULL, "");
-    lv_obj_set_size(btn, 150, 72);
-    lv_obj_align(btn, LV_ALIGN_RIGHT_MID, -12, 0);
-    lv_obj_add_event_cb(btn, on_slot_btn, LV_EVENT_CLICKED, NULL);
-    s_btn[i] = btn;
-    return row;
+    lv_obj_t *card = dg_row_card_create(parent, 132, 288);
+    for (int i = 0; i < SLOT_N; i++) {
+        const dg_row_cfg_t cfg = {
+            .icon = DG_ICON_FINGERPRINT,
+            .label = slot_title(i),
+            .danger = false,
+            .no_chevron = false,
+        };
+        lv_obj_t *row = dg_row_create(card, &cfg, i * DG_ROW_H);
+        dg_row_add_cb(row, on_slot_btn, NULL);
+        s_row[i] = row;
+    }
+    dg_row_set_last(s_row[SLOT_N - 1]);
 }
 
 static void on_back(lv_event_t *e)
@@ -384,9 +361,13 @@ void page_finger_set_create(lv_obj_t *parent)
     lv_label_set_text(title, _("指纹管理"));
     lv_obj_set_style_text_font(title, DG_FONT_TITLE, 0);
     lv_obj_set_style_text_color(title, DG_COL_TEXT(), 0);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(title, 380);
+    lv_obj_set_height(title, 44);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 24);
 
-    lv_obj_t *back = dg_btn_create_light(parent, LV_SYMBOL_LEFT, _("返回"));
+    lv_obj_t *back = dg_btn_create_light_lucide(parent, DG_ICON_ARROW_LEFT, _("返回"));
     lv_obj_set_size(back, 150, 64);
     lv_obj_align(back, LV_ALIGN_TOP_LEFT, DG_PAD, 16);
     lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
@@ -394,14 +375,17 @@ void page_finger_set_create(lv_obj_t *parent)
     lv_obj_t *tip = lv_label_create(parent);
     lv_label_set_text(tip, _("每人最多可录 3 枚指纹"));
     lv_obj_set_style_text_font(tip, DG_FONT_SUB, 0);
-    lv_obj_set_style_text_color(tip, DG_COL_TEXT(), 0);
-    lv_obj_align(tip, LV_ALIGN_TOP_MID, 0, 96);
+    lv_obj_set_style_text_color(tip, DG_COL_TEXT_SUB(), 0);
+    lv_obj_set_style_text_align(tip, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(tip, DG_SCREEN_W - 2 * DG_PAD);
+    lv_label_set_long_mode(tip, LV_LABEL_LONG_WRAP);
+    lv_obj_align(tip, LV_ALIGN_TOP_MID, 0, 80);
 
-    for (int i = 0; i < SLOT_N; i++)
-        slot_row(parent, i, 170 + i * 116);
+    slot_card_create(parent);
     refresh_slots();
 
-    /* 录入引导窗:全页衬底 + 白卡片(图标/大字/小字/取消),初始隐藏 */
+    /* 录入引导窗:全页遮罩(40% 黑)+ 560 宽白卡
+     * (图标块 / 阶段提示 / 小字 / 取消),内容纵向排,初始隐藏 */
     s_overlay = lv_obj_create(parent);
     lv_obj_remove_style_all(s_overlay);
     lv_obj_set_size(s_overlay, DG_SCREEN_W, DG_SCREEN_H);
@@ -411,32 +395,49 @@ void page_finger_set_create(lv_obj_t *parent)
 
     lv_obj_t *card = lv_obj_create(s_overlay);
     lv_obj_remove_style_all(card);
-    lv_obj_set_size(card, 560, 760);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(card, 560, 640);
     lv_obj_align(card, LV_ALIGN_CENTER, 0, 0);
     lv_obj_set_style_bg_color(card, DG_COL_BG(), 0);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(card, DG_RADIUS, 0);
-    lv_obj_set_style_border_width(card, 2, 0);
-    lv_obj_set_style_border_color(card, DG_COL_BG(), 0);
-    lv_obj_set_style_border_opa(card, DG_OPA_CARD_LINE, 0);
+    lv_obj_set_style_radius(card, DG_RADIUS_CARD, 0);
+    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_border_color(card, DG_COL_BORDER(), 0);
+    lv_obj_set_style_pad_top(card, 64, 0);
+    lv_obj_set_style_pad_bottom(card, 40, 0);
+    lv_obj_set_style_pad_row(card, 24, 0);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
 
-    fp_icon_create(card, 56);
+    icon_block_create(card);
 
     s_ov_title = lv_label_create(card);
     lv_obj_set_style_text_font(s_ov_title, DG_FONT_TITLE, 0);
     lv_obj_set_style_text_color(s_ov_title, DG_COL_TEXT(), 0);
-    lv_obj_align(s_ov_title, LV_ALIGN_TOP_MID, 0, 300);
+    lv_obj_set_style_text_align(s_ov_title, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(s_ov_title, 480);
+    lv_label_set_long_mode(s_ov_title, LV_LABEL_LONG_WRAP);
 
     s_ov_hint = lv_label_create(card);
     lv_obj_set_style_text_font(s_ov_hint, DG_FONT_SUB, 0);
-    lv_obj_set_style_text_color(s_ov_hint, DG_COL_TEXT(), 0);
-    lv_label_set_long_mode(s_ov_hint, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(s_ov_hint, DG_COL_TEXT_SUB(), 0);
+    lv_obj_set_style_text_align(s_ov_hint, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(s_ov_hint, 480);
-    lv_obj_align(s_ov_hint, LV_ALIGN_TOP_MID, 0, 380);
+    lv_label_set_long_mode(s_ov_hint, LV_LABEL_LONG_WRAP);
 
-    lv_obj_t *btn_cancel = dg_btn_create_light(card, NULL, _("取消"));
-    lv_obj_set_size(btn_cancel, 220, 88);
-    lv_obj_align(btn_cancel, LV_ALIGN_BOTTOM_MID, 0, -24);
+    /* 弹性占位把取消键推到底部;阶段提示换行时上面的内容仍靠顶排 */
+    lv_obj_t *sp = lv_obj_create(card);
+    lv_obj_remove_style_all(sp);
+    lv_obj_clear_flag(sp, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(sp, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(sp, 1, 1);
+    lv_obj_set_flex_grow(sp, 1);
+
+    lv_obj_t *btn_cancel = dg_btn_create_light_lucide(card, DG_ICON_X, _("取消"));
+    lv_obj_set_size(btn_cancel, 220, 80);
+    lv_obj_set_style_radius(btn_cancel, DG_BTN_RADIUS, 0);
     lv_obj_add_event_cb(btn_cancel, on_overlay_cancel, LV_EVENT_CLICKED, NULL);
 }
 
@@ -455,9 +456,7 @@ void page_finger_set_destroy(void)
     s_overlay = NULL;
     s_ov_title = NULL;
     s_ov_hint = NULL;
-    for (int i = 0; i < SLOT_N; i++) {
-        s_val[i] = NULL;
-        s_btn[i] = NULL;
-    }
+    for (int i = 0; i < SLOT_N; i++)
+        s_row[i] = NULL;
     s_cnt = 0;
 }

@@ -18,6 +18,9 @@
  * 已录凭据(「位 ⇒ 已录凭据」不变式的 UI 前置,storage 同规则兜底);
  * 人脸/指纹/IC 录入路径各自写位,本行是显式开/关的入口。EDIT 保存顺序 =
  * 特征草稿先落(带置位)→ 字段+方式位,否则不变式校验会拒。
+ *
+ * 2026-12-12 第三批重绘:单卡 + dg_row 行,右侧动作改行内文字(整行可点),
+ * 验证方式下半部分改 chip,人脸块左侧 96 头像位;交互/草稿/保存逻辑不变。
  */
 #include "dg_log.h"
 #include "card_provider.h"
@@ -35,8 +38,10 @@
 #include "valid_ui.h"
 #include "widgets/dg_avatar.h"
 #include "widgets/dg_btn.h"
+#include "widgets/dg_chip.h"
 #include "widgets/dg_edit_nav.h"
 #include "widgets/dg_popup.h"
+#include "widgets/dg_row.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -57,13 +62,13 @@ static bool  s_dirty;                        /* 姓名/权限/密码/方式位�
 static bool  s_face_clear_pending;           /* 保存时清除人脸(草稿语义) */
 
 static lv_obj_t *s_title;
-static lv_obj_t *s_val_name, *s_val_role, *s_val_pwd, *s_val_face,
-               *s_val_finger, *s_val_ic, *s_val_auth;
-static lv_obj_t *s_img_face;                    /* 人脸行头像预览 */
-static lv_obj_t *s_btn_name, *s_btn_role;       /* 字段行按钮(ADD 改文案/隐藏) */
-static lv_obj_t *s_btn_pwd, *s_btn_face;
-static lv_obj_t *s_btn_finger, *s_btn_ic, *s_btn_auth;
-static lv_obj_t *s_row_del;                     /* 「删除用户」行(EDIT 才显示) */
+static lv_obj_t *s_row_uid, *s_row_name, *s_row_role, *s_row_auth;
+static lv_obj_t *s_row_pwd, *s_row_face, *s_row_finger, *s_row_ic;
+static lv_obj_t *s_img_face;                    /* 人脸块头像预览 */
+static lv_obj_t *s_face_icon;                   /* 人脸块占位图标(CAMERA) */
+static lv_obj_t *s_chip[4];                     /* 验证方式 chip(按位序) */
+static int       s_chip_cnt;
+static lv_obj_t *s_btn_del;                     /* 「删除用户」按钮(EDIT 才显示) */
 
 /* 验证方式位有效值:草稿 ∪ 录入中的人脸(保存时 commit 会置位)∖
  * 待清除的人脸(保存时 clear 会清位)。设备端「录入写位/清除清位」与
@@ -120,147 +125,86 @@ static void goto_capture(void)
     navigator_push("capture");
 }
 
-/* ---- 小构件:一行 = 标题 + 值 + 动作按钮 ----
- * 层次:行卡片 = 浅蓝底 + 半透明白描边;标题降透明度(次要),值保持全黑
- * (主要);「无」占位值降透明度,与「已录入」拉开视觉层级 */
+/* ---- 版面小构件:统一行 + 两段式行(验证方式/人脸) ---- */
 
-static lv_obj_t *row_create_h(lv_obj_t *parent, const char *title,
-                              lv_obj_t **val_out, lv_obj_t **btn_out,
-                              lv_coord_t h)
+static lv_obj_t *make_row(lv_obj_t *card, const char *icon, const char *label,
+                          int32_t y, bool no_chevron)
 {
-    lv_obj_t *row = lv_obj_create(parent);
-    lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, DG_SCREEN_W - 2 * DG_PAD, h);
-    lv_obj_set_style_bg_color(row, DG_COL_BG_LIGHT(), 0);
-    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(row, DG_RADIUS, 0);
-    lv_obj_set_style_border_width(row, 2, 0);
-    lv_obj_set_style_border_color(row, DG_COL_BG(), 0);
-    lv_obj_set_style_border_opa(row, DG_OPA_CARD_LINE, 0);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t *lbl = lv_label_create(row);
-    lv_label_set_text(lbl, title);
-    lv_obj_set_style_text_font(lbl, DG_FONT_SUB, 0);
-    lv_obj_set_style_text_color(lbl, DG_COL_TEXT(), 0);
-    lv_obj_set_style_text_opa(lbl, DG_OPA_TEXT_DIM, 0);
-    lv_obj_align(lbl, LV_ALIGN_LEFT_MID, 16, 0);
-
-    lv_obj_t *val = lv_label_create(row);
-    lv_obj_set_style_text_font(val, DG_FONT_CN, 0);
-    lv_obj_set_style_text_color(val, DG_COL_TEXT(), 0);
-    lv_obj_align(val, LV_ALIGN_LEFT_MID, DG_VALUE_X, 0);
-    *val_out = val;
-
-    if (btn_out) {
-        lv_obj_t *btn = dg_btn_create_light(row, NULL, _("修改"));
-        lv_obj_set_size(btn, 150, 72);
-        lv_obj_align(btn, LV_ALIGN_RIGHT_MID, -12, 0);
-        *btn_out = btn;
-    }
-    return row;
-}
-
-static lv_obj_t *row_create(lv_obj_t *parent, const char *title,
-                            lv_obj_t **val_out, lv_obj_t **btn_out)
-{
-    return row_create_h(parent, title, val_out, btn_out, 96);
-}
-
-static void val_set(lv_obj_t *lbl, const char *text)
-{
-    /* 功能门控会整行不建(如 IC 行),对应值指针为 NULL;刷新路径统一判空,
-     * 避免某一分支漏判把 NULL 送进 LVGL(2026-10-19 添加用户页实测挂死) */
-    if (!lbl || !text)
-        return;
-    lv_label_set_text(lbl, text);
-    lv_obj_set_style_text_color(lbl, DG_COL_TEXT(), 0);
-    /* 「无」是占位不是数据:降透明度,与「已录入/已设置」拉开层级 */
-    lv_obj_set_style_text_opa(lbl,
-                              strcmp(text, _("无")) == 0 ? DG_OPA_TEXT_DIM
-                                                         : LV_OPA_COVER, 0);
-}
-
-/* 行右侧动作按钮(统一尺寸/对齐) */
-static lv_obj_t *row_action_btn_label(lv_obj_t *row, const char *label,
-                                      lv_event_cb_t cb)
-{
-    lv_obj_t *btn = dg_btn_create_light(row, NULL, label);
-    lv_obj_set_size(btn, 150, 72);
-    lv_obj_align(btn, LV_ALIGN_RIGHT_MID, -12, 0);
-    lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, NULL);
-    return btn;
-}
-
-static lv_obj_t *row_action_btn(lv_obj_t *row, lv_event_cb_t cb)
-{
-    return row_action_btn_label(row, _("修改"), cb);
-}
-
-/* 方式位 → 展示文本(已开启项「/」连接;全关给专门文案) */
-static void flags_text(uint32_t flags, char *buf, size_t cap)
-{
-    /* 每调用构建(翻译是运行时查表,静态表吃不到语言切换) */
-    const struct { uint32_t bit; const char *name; } nm[] = {
-        { DG_AUTH_FACE,   _("人脸") },
-        { DG_AUTH_FINGER, _("指纹") },
-        { DG_AUTH_PWD,    _("密码") },
-        { DG_AUTH_IC,     _("IC卡") },
+    const dg_row_cfg_t cfg = {
+        .icon = icon,
+        .label = label,
+        .danger = false,
+        .no_chevron = no_chevron,
     };
-    size_t off = 0;
-    buf[0] = '\0';
-    for (int i = 0; i < 4 && off < cap; i++) {
-        if (!(flags & nm[i].bit))
-            continue;
-        if (nm[i].bit == DG_AUTH_IC && !dg_ui_ic_enabled())
-            continue;                /* IC UI 挂起:旧数据里的位不展示 */
-        const int n = snprintf(buf + off, cap - off, "%s%s", off ? "/" : "",
-                               nm[i].name);
-        if (n < 0)
-            return;
-        off += (size_t)n;
+    return dg_row_create(card, &cfg, y);
+}
+
+/* 两段式行:总高 144,内容区仍为顶部 96(pad_bottom 48),下半部分由
+ * IGNORE_LAYOUT 子对象自己摆(sub box 由 dg_row_sub_box 提供)。
+ * 这两行不是卡末行,底边分隔线要保留,故不调 dg_row_set_last。 */
+static void row_make_tall(lv_obj_t *row)
+{
+    lv_obj_set_height(row, 144);
+    lv_obj_set_style_pad_bottom(row, 48, 0);
+}
+
+/* 验证方式 chip:开启 = PRIMARY,关闭 = OFF */
+static void update_chips(uint32_t flags)
+{
+    const uint32_t bits[4] = {
+        DG_AUTH_FACE, DG_AUTH_FINGER, DG_AUTH_PWD, DG_AUTH_IC,
+    };
+    for (int i = 0; i < s_chip_cnt; i++)
+        dg_chip_set_style(s_chip[i],
+                          (flags & bits[i]) ? DG_CHIP_PRIMARY : DG_CHIP_OFF);
+}
+
+/* 人脸块头像位:有头像显示图像,没有显示 ICON_BG 底 + CAMERA 占位 */
+static void set_face_avatar(const lv_image_dsc_t *av)
+{
+    if (!s_img_face || !s_face_icon)
+        return;
+    if (av) {
+        lv_image_set_src(s_img_face, av);
+        lv_obj_clear_flag(s_img_face, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_face_icon, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_img_face, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(s_face_icon, LV_OBJ_FLAG_HIDDEN);
     }
-    if (off == 0)
-        snprintf(buf, cap, "%s", _("全部关闭"));
 }
 
 static void refresh(void)
 {
+    if (!s_row_name)
+        return;
+
     if (s_add_mode) {
         lv_label_set_text(s_title, _("添加用户"));
-        val_set(s_val_name, s_pending_name[0] ? s_pending_name : _("无"));
-        val_set(s_val_role, _("普通"));
-        val_set(s_val_pwd, s_pending_has_pwd ? _("已设置") : _("无"));
-        val_set(s_val_face, _("无"));
-        val_set(s_val_finger, _("无"));
-        val_set(s_val_ic, _("无"));
-        {
-            char fv[48];
-            flags_text(s_flags_draft, fv, sizeof(fv));
-            val_set(s_val_auth, fv);
-        }
-        /* 未保存 = 用户还不存在:凭据无处挂,人脸/指纹/IC 三个录入入口一律
-         * 不显示(行与值留着当信息);权限固定普通、验证方式在保存前只有
-         * 「密码」一种(且密码是硬性必填),两者都无可改,按钮同样不显示。
-         * 2026-10-11 用户反馈:添加页满屏「修改」,点「验证方式」还被告知
-         * 「请先设置密码」,而真正的密码入口是另一行的小按钮——看起来像
-         * 设不了密码、加不了用户。原则:做不到的事就不给按钮。 */
-        if (s_btn_name)
-            dg_btn_set_label(s_btn_name, _("设置"));
-        if (s_btn_role)
-            lv_obj_add_flag(s_btn_role, LV_OBJ_FLAG_HIDDEN);
-        if (s_btn_auth)
-            lv_obj_add_flag(s_btn_auth, LV_OBJ_FLAG_HIDDEN);
-        if (s_btn_pwd)
-            dg_btn_set_label(s_btn_pwd, s_pending_has_pwd ? _("修改") : _("设置"));
-        if (s_btn_face)
-            lv_obj_add_flag(s_btn_face, LV_OBJ_FLAG_HIDDEN);
-        if (s_btn_finger)
-            lv_obj_add_flag(s_btn_finger, LV_OBJ_FLAG_HIDDEN);
-        if (s_btn_ic)
-            lv_obj_add_flag(s_btn_ic, LV_OBJ_FLAG_HIDDEN);
-        if (s_row_del)
-            lv_obj_add_flag(s_row_del, LV_OBJ_FLAG_HIDDEN);
+        dg_row_set_value(s_row_uid, s_uid);
+        dg_row_set_value(s_row_name, s_pending_name[0] ? s_pending_name : _("无"));
+        dg_row_set_value(s_row_role, _("普通"));
+        dg_row_set_value(s_row_pwd, s_pending_has_pwd ? _("已设置") : _("无"));
+        dg_row_set_sub(s_row_face, _("无"));
+        dg_row_set_value(s_row_finger, _("无"));
+        if (s_row_ic)
+            dg_row_set_value(s_row_ic, _("无"));
+        update_chips(s_flags_draft);
+
+        /* 未保存 = 用户还不存在:凭据无处挂,权限/验证方式/人脸/指纹/IC
+         * 五行不可点(行与值留着当信息)。原则:做不到的事就不给按钮。 */
+        dg_row_set_action(s_row_name, _("设置"), false);
+        dg_row_set_action(s_row_pwd,
+                          s_pending_has_pwd ? _("修改") : _("设置"), false);
+        dg_row_set_enabled(s_row_role, false);
+        dg_row_set_enabled(s_row_auth, false);
+        dg_row_set_enabled(s_row_face, false);
+        dg_row_set_enabled(s_row_finger, false);
+        if (s_row_ic)
+            dg_row_set_enabled(s_row_ic, false);
+        if (s_btn_del)
+            lv_obj_add_flag(s_btn_del, LV_OBJ_FLAG_HIDDEN);
+        set_face_avatar(NULL);
         return;
     }
 
@@ -268,43 +212,25 @@ static void refresh(void)
     user_rec_t rec;
     memset(&rec, 0, sizeof(rec));
     if (enroll_service_user_get(s_uid, &rec) != DG_OK) {
-        val_set(s_val_name, _("用户不存在"));
+        dg_row_set_value(s_row_name, _("用户不存在"));
         return;
     }
-    val_set(s_val_name, s_draft_name[0] ? s_draft_name : _("无"));
-    val_set(s_val_role, ui_role_name(s_draft_role));
-    val_set(s_val_pwd, s_draft_pwd[0] ? _("已修改") : _("已设置"));
-    {
-        char fv[48];
-        flags_text(eff_flags(), fv, sizeof(fv));
-        val_set(s_val_auth, fv);
-    }
+    dg_row_set_value(s_row_uid, s_uid);
+    dg_row_set_value(s_row_name, s_draft_name[0] ? s_draft_name : _("无"));
+    dg_row_set_value(s_row_role, ui_role_name(s_draft_role));
+    dg_row_set_value(s_row_pwd, s_draft_pwd[0] ? _("已修改") : _("已设置"));
+    update_chips(eff_flags());
 
     /* 人脸行三态草稿显示:服务内草稿(已拍未保存)> 清除标志(待清除)>
-     * DB 现值。按钮文案按「点下去做什么」给:已录(含未保存草稿)→ 修改,
+     * DB 现值。动作文案按「点下去做什么」给:已录(含未保存草稿)→ 修改,
      * 未录 → 录入;弹窗内仍提供 重录/清除 */
     const bool face_draft = enroll_service_draft_active(s_uid);
     if (face_draft)
-        val_set(s_val_face, _("已拍摄，未保存"));
+        dg_row_set_sub(s_row_face, _("已拍摄，未保存"));
     else if (s_face_clear_pending)
-        val_set(s_val_face, _("待清除，未保存"));
+        dg_row_set_sub(s_row_face, _("待清除，未保存"));
     else
-        val_set(s_val_face, rec.face_vec_len > 0 ? _("已录入") : _("无"));
-    dg_btn_set_label(s_btn_face,
-                     dg_ui_face_btn_text(rec.face_vec_len > 0 || face_draft));
-    /* ADD 存成用户后原地转 EDIT:ADD 分支隐藏过的按钮必须逐个显式还原,
-     * 否则保存成功后要退出再进才能操作(2026-10-03 用户实测;2026-10-11
-     * 隐藏项由「人脸」扩到「人脸/指纹/IC/权限/验证方式」,还原同步扩) */
-    if (s_btn_face)
-        lv_obj_clear_flag(s_btn_face, LV_OBJ_FLAG_HIDDEN);
-    if (s_btn_finger)
-        lv_obj_clear_flag(s_btn_finger, LV_OBJ_FLAG_HIDDEN);
-    if (s_btn_ic)
-        lv_obj_clear_flag(s_btn_ic, LV_OBJ_FLAG_HIDDEN);
-    if (s_btn_role)
-        lv_obj_clear_flag(s_btn_role, LV_OBJ_FLAG_HIDDEN);
-    if (s_btn_auth)
-        lv_obj_clear_flag(s_btn_auth, LV_OBJ_FLAG_HIDDEN);
+        dg_row_set_sub(s_row_face, rec.face_vec_len > 0 ? _("已录入") : _("无"));
 
     /* 指纹行:已录 n/3(独立 fingerprints 表是唯一事实源;users.finger_vec
      * 废弃列不再读取)。录入/删除入口 = 指纹管理页 */
@@ -314,49 +240,57 @@ static void refresh(void)
     if (s_fp_cnt > 0) {
         char fv[32];
         snprintf(fv, sizeof(fv), _("已录 %d/3 枚"), (int)s_fp_cnt);
-        val_set(s_val_finger, fv);
+        dg_row_set_value(s_row_finger, fv);
     } else
-        val_set(s_val_finger, _("无"));
-    dg_btn_set_label(s_btn_finger, dg_ui_finger_btn_text(s_fp_cnt));
+        dg_row_set_value(s_row_finger, _("无"));
 
     /* IC 行:卡号展示一律掩码(spec-database §3);UI 挂起时整行未建 */
-    if (s_val_ic) {
+    if (s_row_ic) {
         if (s_ic_enrolling)
-            val_set(s_val_ic, _("请刷卡"));
+            dg_row_set_value(s_row_ic, _("请刷卡"));
         else if (rec.ic_card[0]) {
             char masked[16];
             mask_card(rec.ic_card, masked, sizeof(masked));
-            val_set(s_val_ic, masked);
+            dg_row_set_value(s_row_ic, masked);
         } else
-            val_set(s_val_ic, _("无"));
-        dg_btn_set_label(s_btn_ic, dg_ui_ic_btn_text(rec.ic_card[0] != '\0'));
+            dg_row_set_value(s_row_ic, _("无"));
     }
 
-    /* 头像预览:草稿期用内存图(dg_avatar_decode),已落库才走 DB 缓存。
-     * 人脸行加高到 128,预览 96×96 */
-    if (s_img_face) {
-        const lv_image_dsc_t *av = NULL;
-        if (face_draft) {
-            const uint8_t *jpeg = NULL;
-            size_t jlen = 0;
-            if (enroll_service_draft_avatar(s_uid, &jpeg, &jlen))
-                av = dg_avatar_decode(jpeg, jlen, DG_AVATAR_FULL);
-        } else if (rec.face_vec_len > 0) {
-            av = dg_avatar_get(s_uid, DG_AVATAR_FULL);
-        }
-        if (av) {
-            lv_image_set_src(s_img_face, av);
-            lv_obj_clear_flag(s_img_face, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            lv_obj_add_flag(s_img_face, LV_OBJ_FLAG_HIDDEN);
-        }
+    /* ADD 存成用户后原地转 EDIT:ADD 分支禁用的行必须逐个显式还原,
+     * 否则保存成功后要退出再进才能操作 */
+    dg_row_set_enabled(s_row_role, true);
+    dg_row_set_enabled(s_row_auth, true);
+    dg_row_set_enabled(s_row_face, true);
+    dg_row_set_enabled(s_row_finger, true);
+    if (s_row_ic)
+        dg_row_set_enabled(s_row_ic, true);
+
+    dg_row_set_action(s_row_name, _("修改"), false);
+    dg_row_set_action(s_row_role, _("修改"), false);
+    dg_row_set_action(s_row_auth, _("修改"), false);
+    dg_row_set_action(s_row_pwd, _("修改"), false);
+    dg_row_set_action(s_row_face,
+                      dg_ui_face_btn_text(rec.face_vec_len > 0 || face_draft),
+                      false);
+    dg_row_set_action(s_row_finger, dg_ui_finger_btn_text(s_fp_cnt), false);
+    if (s_row_ic)
+        dg_row_set_action(s_row_ic,
+                          dg_ui_ic_btn_text(rec.ic_card[0] != '\0'), false);
+
+    if (s_btn_del)
+        lv_obj_clear_flag(s_btn_del, LV_OBJ_FLAG_HIDDEN);
+
+    /* 头像预览:草稿期用内存图(dg_avatar_decode),已落库才走 DB 缓存 */
+    const lv_image_dsc_t *av = NULL;
+    if (face_draft) {
+        const uint8_t *jpeg = NULL;
+        size_t jlen = 0;
+        if (enroll_service_draft_avatar(s_uid, &jpeg, &jlen))
+            av = dg_avatar_decode(jpeg, jlen, DG_AVATAR_FULL);
+    } else if (rec.face_vec_len > 0) {
+        av = dg_avatar_get(s_uid, DG_AVATAR_FULL);
     }
-    if (s_btn_name)
-        dg_btn_set_label(s_btn_name, _("修改"));
-    if (s_btn_pwd)
-        dg_btn_set_label(s_btn_pwd, _("修改"));
-    if (s_row_del)
-        lv_obj_clear_flag(s_row_del, LV_OBJ_FLAG_HIDDEN);
+    set_face_avatar(av);
 }
 
 /* ---- 动作:姓名 / 权限 / 密码 / 人脸 / 指纹 / IC / 保存 / 删除 ---- */
@@ -837,80 +771,98 @@ void page_user_edit_evt(const ui_evt_t *evt)
 
 /* ---- 页面装配 ---- */
 
-static lv_obj_t *page_create_(lv_obj_t *parent, const char *title)
-{
-    lv_obj_t *lbl = lv_label_create(parent);
-    lv_label_set_text(lbl, title);
-    lv_obj_set_style_text_font(lbl, DG_FONT_TITLE, 0);
-    lv_obj_set_style_text_color(lbl, DG_COL_TEXT(), 0);
-    lv_obj_align(lbl, LV_ALIGN_TOP_MID, 0, 20);
-    return lbl;
-}
-
 void page_user_edit_create(lv_obj_t *parent)
 {
-    s_title = page_create_(parent, s_add_mode ? _("添加用户") : _("用户编辑"));
+    lv_obj_set_style_bg_color(parent, DG_COL_BG(), 0);
+    lv_obj_set_style_bg_opa(parent, LV_OPA_COVER, 0);
 
-    /* 统一编辑导航:左上返回(带未保存确认)+ 右上保存 */
+    /* 标题:40 居中 y=24,宽上限 380(返回键占到 x=166),超长打点 */
+    s_title = lv_label_create(parent);
+    lv_label_set_text(s_title, s_add_mode ? _("添加用户") : _("用户编辑"));
+    lv_obj_set_style_text_font(s_title, DG_FONT_TITLE, 0);
+    lv_obj_set_style_text_color(s_title, DG_COL_TEXT(), 0);
+    lv_obj_set_width(s_title, 380);
+    lv_obj_set_height(s_title, lv_font_get_line_height(DG_FONT_TITLE));
+    lv_label_set_long_mode(s_title, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(s_title, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(s_title, LV_ALIGN_TOP_MID, 0, 24);
 
-    lv_obj_t *col = lv_obj_create(parent);
-    lv_obj_remove_style_all(col);
-    lv_obj_set_size(col, DG_SCREEN_W, DG_SCREEN_H - 100);
-    lv_obj_align(col, LV_ALIGN_TOP_MID, 0, 84);
-    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(col, 10, 0);
-    lv_obj_clear_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    /* 单卡:行高 96;验证方式/人脸两段式 144;IC 挂起时整行不建 */
+    const bool ic_on = dg_ui_ic_enabled();
+    lv_obj_t *card = dg_row_card_create(parent, 96, ic_on ? 864 : 768);
 
-    lv_obj_t *v;
-    lv_obj_t *row;
+    s_row_uid = make_row(card, DG_ICON_USER, _("用户ID"), 0, true);
 
-    row = row_create(col, _("用户ID"), &v, NULL);
-    (void)row;
-    val_set(v, s_uid);
+    s_row_name = make_row(card, DG_ICON_USER, _("姓名"), 96, false);
+    dg_row_add_cb(s_row_name, on_name, NULL);
 
-    row = row_create(col, _("姓名"), &s_val_name, NULL);
-    s_btn_name = row_action_btn(row, on_name);
+    s_row_role = make_row(card, DG_ICON_SHIELD, _("权限"), 192, false);
+    dg_row_add_cb(s_row_role, on_role, NULL);
 
-    row = row_create(col, _("权限"), &s_val_role, NULL);
-    s_btn_role = row_action_btn(row, on_role);
-
-    row = row_create(col, _("验证方式"), &s_val_auth, NULL);
-    s_btn_auth = row_action_btn_label(row, _("修改"), on_auth);
-
-    row_create(col, _("密码"), &s_val_pwd, &s_btn_pwd);
-    lv_obj_add_event_cb(s_btn_pwd, on_pwd, LV_EVENT_CLICKED, NULL);
-
-    /* 人脸行:值与按钮之外再挂一个头像预览位(无头像时隐藏,值区显示「无」)。
-     * 行加高到 128:160 宽的 img 部件缩放绘制到 96px,原 96 行高下头像
-     * 会滑进右侧「修改」按钮底下(布局重叠),加高 + 右移让开按钮 */
-    lv_obj_t *face_row = row_create_h(col, _("人脸"), &s_val_face, &s_btn_face, 128);
-    lv_obj_add_event_cb(s_btn_face, on_face, LV_EVENT_CLICKED, NULL);
-    s_img_face = lv_image_create(face_row);
-    /* 预览窗 96×96 + CONTAIN:内容按窗口等比内缩居中,任何尺寸头像都
-     * 铺满格心(旧实现控件随源 160×160 自适应 + 手工 scale,内容缩到
-     * 96 却锚在控件左上,包围盒溢出行底且「填不满」)。右移量按新宽度
-     * 同步收窄,与「修改」按钮保持原间距 */
-    lv_obj_set_size(s_img_face, 96, 96);
-    lv_image_set_inner_align(s_img_face, LV_IMAGE_ALIGN_CONTAIN);
-    lv_obj_align(s_img_face, LV_ALIGN_RIGHT_MID, DG_FACE_THUMB_X, 0);
-    lv_obj_add_flag(s_img_face, LV_OBJ_FLAG_HIDDEN);
-
-    row = row_create(col, _("指纹"), &s_val_finger, NULL);
-    s_btn_finger = row_action_btn_label(row, _("录入"), on_finger);
-
-    /* IC 行:读卡链路挂起期间整行不建(见 ui_features.h) */
-    if (dg_ui_ic_enabled()) {
-        row = row_create(col, _("IC卡"), &s_val_ic, NULL);
-        s_btn_ic = row_action_btn_label(row, _("录入"), on_ic);
-    } else {
-        s_val_ic = NULL;
-        s_btn_ic = NULL;
+    s_row_auth = make_row(card, DG_ICON_SHIELD_CHECK, _("验证方式"), 288, false);
+    dg_row_add_cb(s_row_auth, on_auth, NULL);
+    row_make_tall(s_row_auth);
+    {
+        lv_obj_t *box = dg_row_sub_box(s_row_auth);
+        /* 翻译是运行时查表,不能进静态初始化,故逐项现取 */
+        const uint32_t bits[4] = {
+            DG_AUTH_FACE, DG_AUTH_FINGER, DG_AUTH_PWD, DG_AUTH_IC,
+        };
+        const char *names[4] = {
+            _("人脸"), _("指纹"), _("密码"), _("IC卡"),
+        };
+        s_chip_cnt = 0;
+        for (int i = 0; i < 4; i++) {
+            if (bits[i] == DG_AUTH_IC && !ic_on)
+                continue;                /* IC UI 挂起:不出现 IC 项 */
+            s_chip[s_chip_cnt++] =
+                dg_chip_create(box, names[i], DG_CHIP_OFF);
+        }
     }
 
-    /* 删除用户:编辑列表最下一项(仅 EDIT;ADD 无此选项)。删除类操作=红 */
-    s_row_del = dg_btn_create_danger(col, LV_SYMBOL_TRASH, _("删除用户"));
-    lv_obj_set_size(s_row_del, DG_SCREEN_W - 2 * DG_PAD, 88);
-    lv_obj_add_event_cb(s_row_del, on_del, LV_EVENT_CLICKED, NULL);
+    s_row_pwd = make_row(card, DG_ICON_KEY, _("密码"), 432, false);
+    dg_row_add_cb(s_row_pwd, on_pwd, NULL);
+
+    /* 人脸块:左侧 96×96 头像位(有头像显示图像,没有 ICON_BG 底 + CAMERA) */
+    s_row_face = make_row(card, DG_ICON_CAMERA, _("人脸"), 528, false);
+    dg_row_add_cb(s_row_face, on_face, NULL);
+    row_make_tall(s_row_face);
+    {
+        lv_obj_t *tile = lv_obj_get_child(s_row_face, 0);
+        if (tile) {
+            lv_obj_set_size(tile, 96, 96);
+            lv_obj_set_style_radius(tile, 28, 0);
+            s_face_icon = lv_obj_get_child(tile, 0);
+            if (s_face_icon)
+                lv_obj_set_style_text_font(s_face_icon, DG_FONT_ICON_LG, 0);
+            s_img_face = lv_image_create(tile);
+            lv_obj_clear_flag(s_img_face, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_size(s_img_face, 96, 96);
+            lv_image_set_inner_align(s_img_face, LV_IMAGE_ALIGN_CONTAIN);
+            lv_obj_add_flag(s_img_face, LV_OBJ_FLAG_IGNORE_LAYOUT);
+            lv_obj_center(s_img_face);
+            lv_obj_add_flag(s_img_face, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+
+    s_row_finger = make_row(card, DG_ICON_FINGERPRINT, _("指纹"), 672, false);
+    dg_row_add_cb(s_row_finger, on_finger, NULL);
+
+    if (ic_on) {
+        s_row_ic = make_row(card, DG_ICON_CREDIT_CARD, _("IC卡"), 768, false);
+        dg_row_add_cb(s_row_ic, on_ic, NULL);
+        dg_row_set_last(s_row_ic);
+    } else {
+        s_row_ic = NULL;
+        dg_row_set_last(s_row_finger);
+    }
+
+    /* 删除用户:卡片下方 24px,整宽红色按钮(EDIT 才显示) */
+    s_btn_del = dg_btn_create_danger_lucide(parent, DG_ICON_TRASH, _("删除用户"));
+    lv_obj_set_size(s_btn_del, DG_SCREEN_W - 2 * DG_PAD, 96);
+    lv_obj_set_style_radius(s_btn_del, DG_BTN_RADIUS, 0);
+    lv_obj_align(s_btn_del, LV_ALIGN_TOP_MID, 0, ic_on ? 984 : 888);
+    lv_obj_add_event_cb(s_btn_del, on_del, LV_EVENT_CLICKED, NULL);
 
     dg_edit_nav_create(parent, &s_nav_ops, true);
 
@@ -919,13 +871,15 @@ void page_user_edit_create(lv_obj_t *parent)
 
 void page_user_edit_destroy(void)
 {
-    s_title = s_val_name = s_val_role = s_val_pwd = NULL;
-    s_val_face = s_val_finger = s_val_ic = s_val_auth = NULL;
+    s_title = NULL;
+    s_row_uid = s_row_name = s_row_role = s_row_auth = NULL;
+    s_row_pwd = s_row_face = s_row_finger = s_row_ic = NULL;
     s_img_face = NULL;
-    s_btn_name = s_btn_role = NULL;
-    s_btn_pwd = s_btn_face = NULL;
-    s_btn_finger = s_btn_ic = s_btn_auth = NULL;
-    s_row_del = NULL;
+    s_face_icon = NULL;
+    for (int i = 0; i < 4; i++)
+        s_chip[i] = NULL;
+    s_chip_cnt = 0;
+    s_btn_del = NULL;
     cancel_bio_flows();                  /* 页面销毁:录入流不悬挂 */
     memset(s_pending_pwd, 0, sizeof(s_pending_pwd));
     memset(s_draft_pwd, 0, sizeof(s_draft_pwd));   /* 页面销毁即擦:明文不留静态区 */

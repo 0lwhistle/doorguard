@@ -8,6 +8,7 @@
  * 数据流:进页先拉 ota_update_status 快照,后续 EV_NET_OTA_UPDATE /
  * EV_MQTT_STATE 经 UI 事件泵到 on_result 刷新;STAGED 后 S60 装槽重启
  * (应用会退出,页面无需再弹确认)。
+ * 2026-12-12 第三批重排:两行式设置行 + 固定坐标(方案 §5.9)。
  */
 #include "cfg.h"
 #include "events.h"
@@ -18,6 +19,7 @@
 #include "theme.h"
 #include "widgets/dg_btn.h"
 #include "widgets/dg_popup.h"
+#include "widgets/dg_row.h"
 
 #include <stdio.h>
 
@@ -25,12 +27,23 @@
 #define DG_BUILD_DATE "-"
 #endif
 
-static lv_obj_t *s_lb_ver, *s_lb_date;       /* 当前版本 / 构建日期(值列) */static lv_obj_t *s_lb_new_ver, *s_lb_new_date, *s_lb_notes;
+static lv_obj_t *s_row_ver;                  /* 固件版本行 */
+static lv_obj_t *s_row_date;                 /* 构建日期行 */
+static lv_obj_t *s_row_new_ver;              /* 最新版本行 */
+static lv_obj_t *s_row_new_date;             /* 发布日期行 */
+static lv_obj_t *s_lb_notes;                 /* 发布说明(无则隐藏) */
 static lv_obj_t *s_lb_status;                /* 升级状态行 */
-static lv_obj_t *s_btn_check, *s_btn_apply;  /* 检查更新 / 立即更新 */
+static lv_obj_t *s_btn_check;                /* 检查更新 */
+static lv_obj_t *s_btn_apply;                /* 立即更新 */
 static lv_obj_t *s_sw_auto;                  /* 自动更新开关 */
 static bool s_mqtt_ok;
 static bool s_staged_toast_shown;            /* STAGED 弹窗只发一次 */
+
+static lv_style_t s_sw_main;                 /* 开关轨道(未选中) */
+static lv_style_t s_sw_main_checked;         /* 开关轨道(选中) */
+static lv_style_t s_sw_ind;                  /* 开关指示段(透明) */
+static lv_style_t s_sw_knob;                 /* 开关旋钮 */
+static bool s_sw_style_ready;
 
 static void on_back(lv_event_t *e)
 {
@@ -58,12 +71,18 @@ static void render_status(const ota_upd_status_t *st)
 
     /* 升级信息区:有公告才显示版本三元组 */
     if (st->version[0]) {
-        snprintf(t, sizeof(t), "%s: %s", _("最新版本"), st->version);
-        lv_label_set_text(s_lb_new_ver, t);
-        snprintf(t, sizeof(t), "%s: %s", _("发布日期"),
-                 st->date[0] ? st->date : "-");
-        lv_label_set_text(s_lb_new_date, t);
-        lv_label_set_text(s_lb_notes, st->notes[0] ? st->notes : _("无更新说明"));
+        if (s_row_new_ver)
+            dg_row_set_sub(s_row_new_ver, st->version);
+        if (s_row_new_date)
+            dg_row_set_sub(s_row_new_date, st->date[0] ? st->date : "-");
+    }
+    if (s_lb_notes) {
+        if (st->version[0] && st->notes[0]) {
+            lv_label_set_text(s_lb_notes, st->notes);
+            lv_obj_clear_flag(s_lb_notes, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(s_lb_notes, LV_OBJ_FLAG_HIDDEN);
+        }
     }
 
     switch (st->state) {
@@ -186,22 +205,49 @@ static void on_auto_switch(lv_event_t *e)
     }
 }
 
-/* 信息行:左标签(次要色) + 右值(主色),返回值标签供回填 */
-static lv_obj_t *info_row(lv_obj_t *parent, const char *label, lv_coord_t y,
-                          const char *value)
+/* 开关外观(方案 §4.10):轨道 MAIN + 指示段透明 + 白旋钮;旋钮绘制盒
+ * 等于开关高度,pad 取负值才是向外扩,56 高轨道上可见直径 44 */
+static void switch_style_init(void)
 {
-    lv_obj_t *lb = lv_label_create(parent);
-    lv_label_set_text(lb, label);
-    lv_obj_set_style_text_font(lb, DG_FONT_CN, 0);
-    lv_obj_set_style_text_color(lb, DG_COL_TEXT(), 0);
-    lv_obj_align(lb, LV_ALIGN_TOP_LEFT, DG_PAD + 8, y);
+    if (s_sw_style_ready)
+        return;
 
-    lv_obj_t *val = lv_label_create(parent);
-    lv_label_set_text(val, value);
-    lv_obj_set_style_text_font(val, DG_FONT_CN, 0);
-    lv_obj_set_style_text_color(val, DG_COL_TEXT(), 0);
-    lv_obj_align(val, LV_ALIGN_TOP_RIGHT, -(DG_PAD + 8), y);
-    return val;
+    lv_style_init(&s_sw_main);
+    lv_style_set_bg_color(&s_sw_main, DG_COL_BORDER());
+    lv_style_set_bg_opa(&s_sw_main, LV_OPA_COVER);
+    lv_style_set_radius(&s_sw_main, LV_RADIUS_CIRCLE);
+    lv_style_set_border_width(&s_sw_main, 0);
+
+    lv_style_init(&s_sw_main_checked);
+    lv_style_set_bg_color(&s_sw_main_checked, DG_COLOR_PRIM());
+    lv_style_set_bg_opa(&s_sw_main_checked, LV_OPA_COVER);
+
+    lv_style_init(&s_sw_ind);
+    lv_style_set_bg_opa(&s_sw_ind, LV_OPA_TRANSP);
+    lv_style_set_border_width(&s_sw_ind, 0);
+
+    lv_style_init(&s_sw_knob);
+    lv_style_set_bg_color(&s_sw_knob, DG_COL_BG());
+    lv_style_set_bg_opa(&s_sw_knob, LV_OPA_COVER);
+    lv_style_set_radius(&s_sw_knob, LV_RADIUS_CIRCLE);
+    lv_style_set_pad_all(&s_sw_knob, -6);
+
+    s_sw_style_ready = true;
+}
+
+/* 两行式信息行:标签 30 + 副行值 26,无箭头 */
+static lv_obj_t *info_row(lv_obj_t *parent, const char *icon, const char *label,
+                          int32_t y, const char *value)
+{
+    const dg_row_cfg_t cfg = {
+        .icon = icon,
+        .label = label,
+        .danger = false,
+        .no_chevron = true,
+    };
+    lv_obj_t *row = dg_row_create(parent, &cfg, y);
+    dg_row_set_sub(row, value);
+    return row;
 }
 
 void page_about_create(lv_obj_t *parent)
@@ -216,91 +262,100 @@ void page_about_create(lv_obj_t *parent)
     lv_label_set_text(title, _("关于设备"));
     lv_obj_set_style_text_font(title, DG_FONT_TITLE, 0);
     lv_obj_set_style_text_color(title, DG_COL_TEXT(), 0);
+    lv_obj_set_width(title, 380);
+    lv_obj_set_height(title, 44);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 24);
 
-    lv_obj_t *back = dg_btn_create_light(parent, LV_SYMBOL_LEFT, _("返回"));
+    lv_obj_t *back = dg_btn_create_light_lucide(parent, DG_ICON_ARROW_LEFT,
+                                                _("返回"));
     lv_obj_set_size(back, 150, 64);
     lv_obj_align(back, LV_ALIGN_TOP_LEFT, DG_PAD, 16);
     lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
 
-    /* ---- 设备信息卡 ---- */
-    lv_obj_t *card = lv_obj_create(parent);
-    lv_obj_remove_style_all(card);
-    lv_obj_set_size(card, DG_SCREEN_W - 2 * DG_PAD, 240);
-    lv_obj_align(card, LV_ALIGN_TOP_MID, 0, 110);
-    lv_obj_set_style_bg_color(card, DG_COL_BG_LIGHT(), 0);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(card, 16, 0);
-    lv_obj_set_style_border_width(card, 0, 0);
-
+    /* ---- 设备信息卡(两行式,无箭头) ---- */
     const dg_cfg_t *c = cfg_get();
-    info_row(card, _("设备名称"), 28, c->device_name);
-    s_lb_ver  = info_row(card, _("固件版本"), 92, DG_FW_VERSION);
-    s_lb_date = info_row(card, _("构建日期"), 156, DG_BUILD_DATE);
+    lv_obj_t *card_a = dg_row_card_create(parent, 96, 288);
+    info_row(card_a, DG_ICON_INFO, _("设备名称"), 0, c->device_name);
+    s_row_ver = info_row(card_a, DG_ICON_SHIELD, _("固件版本"), DG_ROW_H,
+                         DG_FW_VERSION);
+    s_row_date = info_row(card_a, DG_ICON_CLOCK, _("构建日期"), 2 * DG_ROW_H,
+                          DG_BUILD_DATE);
+    dg_row_set_last(s_row_date);
 
-    /* ---- 升级区 ---- */
-    lv_coord_t y = 400;
-    char t[64];
-    s_lb_new_ver = lv_label_create(parent);
-    snprintf(t, sizeof(t), "%s: -", _("最新版本"));
-    lv_label_set_text(s_lb_new_ver, t);
-    lv_obj_set_style_text_font(s_lb_new_ver, DG_FONT_CN, 0);
-    lv_obj_set_style_text_color(s_lb_new_ver, DG_COL_TEXT(), 0);
-    lv_obj_align(s_lb_new_ver, LV_ALIGN_TOP_LEFT, DG_PAD + 8, y);
+    /* ---- 升级信息卡(两行式,无箭头) ---- */
+    lv_obj_t *card_b = dg_row_card_create(parent, 408, 192);
+    s_row_new_ver = info_row(card_b, DG_ICON_REFRESH, _("最新版本"), 0, "-");
+    s_row_new_date = info_row(card_b, DG_ICON_CLOCK, _("发布日期"), DG_ROW_H,
+                              "-");
+    dg_row_set_last(s_row_new_date);
 
-    s_lb_new_date = lv_label_create(parent);
-    snprintf(t, sizeof(t), "%s: -", _("发布日期"));
-    lv_label_set_text(s_lb_new_date, t);
-    lv_obj_set_style_text_font(s_lb_new_date, DG_FONT_SUB, 0);
-    lv_obj_set_style_text_color(s_lb_new_date, DG_COL_TEXT(), 0);
-    lv_obj_align(s_lb_new_date, LV_ALIGN_TOP_LEFT, DG_PAD + 8, y + 52);
-
+    /* ---- 发布说明(无说明时隐藏) ---- */
     s_lb_notes = lv_label_create(parent);
     lv_label_set_text(s_lb_notes, "");
     lv_obj_set_style_text_font(s_lb_notes, DG_FONT_SUB, 0);
-    lv_obj_set_style_text_color(s_lb_notes, DG_COL_TEXT(), 0);
-    lv_label_set_long_mode(s_lb_notes, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(s_lb_notes, DG_SCREEN_W - 2 * (DG_PAD + 8));
-    lv_obj_align(s_lb_notes, LV_ALIGN_TOP_LEFT, DG_PAD + 8, y + 108);
+    lv_obj_set_style_text_color(s_lb_notes, DG_COL_TEXT_SUB(), 0);
+    lv_obj_set_width(s_lb_notes, 638);
+    lv_obj_set_height(s_lb_notes, 96);
+    lv_obj_set_pos(s_lb_notes, 24, 624);
+    lv_label_set_long_mode(s_lb_notes, LV_LABEL_LONG_DOT);
+    lv_obj_add_flag(s_lb_notes, LV_OBJ_FLAG_HIDDEN);
 
+    /* ---- 状态行:最多 2 行(66) ---- */
     s_lb_status = lv_label_create(parent);
     lv_obj_set_style_text_font(s_lb_status, DG_FONT_SUB, 0);
     lv_obj_set_style_text_color(s_lb_status, DG_COL_TEXT(), 0);
-    lv_obj_align(s_lb_status, LV_ALIGN_TOP_MID, 0, y + 210);
+    lv_obj_set_width(s_lb_status, DG_SCREEN_W - 2 * DG_PAD);
+    lv_obj_set_height(s_lb_status, 66);
+    lv_obj_set_style_text_align(s_lb_status, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(s_lb_status, LV_LABEL_LONG_WRAP);
+    lv_obj_align(s_lb_status, LV_ALIGN_TOP_MID, 0, 728);
 
-    /* 自动更新行:文字 + 开关 */
-    lv_obj_t *auto_lb = lv_label_create(parent);
-    lv_label_set_text(auto_lb, _("自动更新"));
-    lv_obj_set_style_text_font(auto_lb, DG_FONT_CN, 0);
-    lv_obj_set_style_text_color(auto_lb, DG_COL_TEXT(), 0);
-    lv_obj_align(auto_lb, LV_ALIGN_TOP_LEFT, DG_PAD + 8, y + 280);
+    /* ---- 自动更新:行 + 右侧开关(无箭头) ---- */
+    lv_obj_t *card_c = dg_row_card_create(parent, 816, 96);
+    const dg_row_cfg_t auto_cfg = {
+        .icon = DG_ICON_UPLOAD,
+        .label = _("自动更新"),
+        .danger = false,
+        .no_chevron = true,
+    };
+    lv_obj_t *auto_row = dg_row_create(card_c, &auto_cfg, 0);
+    dg_row_set_last(auto_row);
 
-    s_sw_auto = lv_switch_create(parent);
+    switch_style_init();
+    s_sw_auto = lv_switch_create(card_c);
     lv_obj_set_size(s_sw_auto, 100, 56);
-    lv_obj_align(s_sw_auto, LV_ALIGN_TOP_RIGHT, -(DG_PAD + 8), y + 272);
+    lv_obj_align(s_sw_auto, LV_ALIGN_TOP_RIGHT, -DG_ROW_PAD_HOR,
+                 (DG_ROW_H - 56) / 2);
+    lv_obj_add_style(s_sw_auto, &s_sw_main, LV_PART_MAIN);
+    lv_obj_add_style(s_sw_auto, &s_sw_main_checked,
+                     LV_PART_MAIN | LV_STATE_CHECKED);
+    lv_obj_add_style(s_sw_auto, &s_sw_ind, LV_PART_INDICATOR);
+    lv_obj_add_style(s_sw_auto, &s_sw_knob, LV_PART_KNOB);
     if (cfg_get()->ota_auto_update)
         lv_obj_add_state(s_sw_auto, LV_STATE_CHECKED);
     lv_obj_add_event_cb(s_sw_auto, on_auto_switch, LV_EVENT_VALUE_CHANGED,
                         NULL);
 
-    /* ---- 按钮 ---- */
-    s_btn_check = dg_btn_create(parent, LV_SYMBOL_REFRESH, _("检查更新"));
+    /* ---- 按钮(固定坐标) ---- */
+    s_btn_check = dg_btn_create_lucide(parent, DG_ICON_REFRESH, _("检查更新"));
     lv_obj_set_size(s_btn_check, DG_SCREEN_W - 2 * DG_PAD, DG_BTN_H);
-    lv_obj_align(s_btn_check, LV_ALIGN_TOP_MID, 0, y + 380);
+    lv_obj_align(s_btn_check, LV_ALIGN_TOP_MID, 0, 936);
     lv_obj_add_event_cb(s_btn_check, on_check, LV_EVENT_CLICKED, NULL);
     lv_obj_add_state(s_btn_check, LV_STATE_DISABLED);   /* 进页先禁用 */
 
-    s_btn_apply = dg_btn_create(parent, LV_SYMBOL_UPLOAD, _("立即更新"));
+    s_btn_apply = dg_btn_create_lucide(parent, DG_ICON_DOWNLOAD, _("立即更新"));
     lv_obj_set_size(s_btn_apply, DG_SCREEN_W - 2 * DG_PAD, DG_BTN_H);
-    lv_obj_align(s_btn_apply, LV_ALIGN_TOP_MID, 0, y + 380 + DG_BTN_H + DG_PAD);
+    lv_obj_align(s_btn_apply, LV_ALIGN_TOP_MID, 0, 1048);
     lv_obj_add_event_cb(s_btn_apply, on_apply, LV_EVENT_CLICKED, NULL);
     lv_obj_add_flag(s_btn_apply, LV_OBJ_FLAG_HIDDEN);
 
     /* 设备数据:末位常驻(不随立即更新显隐),破坏性操作在那一页二次确认 */
-    lv_obj_t *data_op = dg_btn_create(parent, LV_SYMBOL_LIST, _("设备数据"));
+    lv_obj_t *data_op = dg_btn_create_light_lucide(parent, DG_ICON_DATABASE,
+                                                    _("设备数据"));
     lv_obj_set_size(data_op, DG_SCREEN_W - 2 * DG_PAD, DG_BTN_H);
-    lv_obj_align(data_op, LV_ALIGN_TOP_MID, 0,
-                 y + 380 + 2 * (DG_BTN_H + DG_PAD));
+    lv_obj_align(data_op, LV_ALIGN_TOP_MID, 0, 1160);
     lv_obj_add_event_cb(data_op, on_device_data, LV_EVENT_CLICKED, NULL);
 
     /* 初始渲染:状态快照(进页即见上次结果;MQTT 状态等事件) */
@@ -311,8 +366,8 @@ void page_about_create(lv_obj_t *parent)
 
 void page_about_destroy(void)
 {
-    s_lb_ver = s_lb_date = NULL;
-    s_lb_new_ver = s_lb_new_date = s_lb_notes = s_lb_status = NULL;
+    s_row_ver = s_row_date = NULL;
+    s_row_new_ver = s_row_new_date = s_lb_notes = s_lb_status = NULL;
     s_btn_check = s_btn_apply = s_sw_auto = NULL;
     DG_LOGI("[ABOUT]", "page destroy");
 }

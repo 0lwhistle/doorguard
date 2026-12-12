@@ -1,8 +1,8 @@
 <!--
   StatGrid.vue — 概览指标墙
 
-  入参是纯数据 [{key,label,value,mono?,wide?,animated?}];组件不认识"设备"这个概念,
-  只负责排版,所以换一套指标不用改组件(视图里组装数组即可)。
+  入参是纯数据 [{key,label,value,sub?,mono?,wide?,animated?}]；组件不认识"设备"
+  这个概念，只负责排版。每张指标卡是独立白卡（与设计稿的 KPI 宫格一致）。
 -->
 <script setup>
 import StatValue from './StatValue.vue'
@@ -22,6 +22,7 @@ defineProps({
     >
       <span class="stat__k">{{ item.label }}</span>
       <StatValue :value="item.value" :mono="item.mono" :animated="item.animated" />
+      <span v-if="item.sub" class="stat__sub">{{ item.sub }}</span>
     </div>
   </div>
 </template>
@@ -30,16 +31,17 @@ defineProps({
 .stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
+  gap: 14px;
 }
 .stat {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 12px 14px;
-  border: 1px solid #e8f1fb;
-  border-radius: 12px;
-  background: linear-gradient(180deg, #fafcff, var(--primary-light));
+  min-width: 0;
+  padding: 15px 17px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
 }
 .stat--wide {
   grid-column: span 2;
@@ -47,5 +49,17 @@ defineProps({
 .stat__k {
   font-size: 12px;
   color: var(--muted);
+}
+.stat__sub {
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 520px) {
+  .stat--wide {
+    grid-column: span 1;
+  }
 }
 </style>

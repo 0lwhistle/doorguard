@@ -1,8 +1,8 @@
 <!--
-  SettingsView.vue — 门禁/系统设置(web 侧统一入口)
+  SettingsView.vue — 门禁/系统设置（web 侧统一入口）
 
-  范围/步进由设备端 meta 表下发(单一权威),前端只做即时提示;提交是
-  整批的——设备端先整批校验再统一应用,任一非法整批拒绝,不会出现"改一半"。
+  范围/步进由设备端 meta 表下发（单一权威），前端只做即时提示；提交是
+  整批的——设备端先整批校验再统一应用，任一非法整批拒绝，不会出现"改一半"。
 -->
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
@@ -66,7 +66,7 @@ async function onSave() {
   for (const it of items.value) {
     const e = checkOne(it)
     if (e) {
-      toast.err(`${it.label}:${e}`)
+      toast.err(`${it.label}：${e}`)
       return
     }
   }
@@ -88,53 +88,112 @@ onMounted(load)
 </script>
 
 <template>
-  <AppCard title="门禁与系统设置" :index="0">
-    <p class="muted small">
-      取值范围由设备端下发并强校验;整批保存,任一项非法则全部不生效。
-      <span v-if="dirtyCount()" class="dirty">有 {{ dirtyCount() }} 项未保存</span>
-    </p>
-    <div v-for="g in GROUPS" :key="g.title" class="group">
-      <h3 class="group__title">{{ g.title }}</h3>
-      <div class="form">
-        <AppField
-          v-for="key in g.keys"
-          :key="key"
-          v-model="draft[key]"
-          :label="itemOf(key) ? `${itemOf(key).label}${itemOf(key).unit ? '(' + itemOf(key).unit + ')' : ''}` : key"
-          size="sm"
-          :error="errText(key)"
-          :hint="itemOf(key) ? `范围 ${itemOf(key).min}~${itemOf(key).max}` : ''"
-        />
+  <div class="settings">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">系统设置</h1>
+        <p class="page-sub">取值范围由设备端下发并强校验；整批保存，任一项非法则全部不生效。</p>
+      </div>
+      <div class="page-actions">
+        <span v-if="dirtyCount()" class="dirty-pill">有 {{ dirtyCount() }} 项未保存</span>
+        <AppButton variant="ghost" size="sm" icon="refresh" :loading="loading" @click="load">重新读取</AppButton>
       </div>
     </div>
-    <div class="ops">
-      <AppButton icon="check" :loading="busy" :disabled="loading" @click="onSave">保存全部</AppButton>
-      <AppButton variant="ghost" :disabled="busy" @click="load">放弃修改</AppButton>
-    </div>
-  </AppCard>
+
+    <AppCard :title="'门禁与识别参数'">
+      <div v-for="g in GROUPS" :key="g.title" class="group">
+        <h3 class="group__title">{{ g.title }}</h3>
+        <div class="form">
+          <AppField
+            v-for="key in g.keys"
+            :key="key"
+            v-model="draft[key]"
+            :label="itemOf(key) ? `${itemOf(key).label}${itemOf(key).unit ? '（' + itemOf(key).unit + '）' : ''}` : key"
+            size="sm"
+            :error="errText(key)"
+            :hint="itemOf(key) ? `范围 ${itemOf(key).min}~${itemOf(key).max}` : ''"
+          />
+        </div>
+      </div>
+
+      <div class="ops">
+        <AppButton icon="check" :loading="busy" :disabled="loading" @click="onSave">保存全部</AppButton>
+        <AppButton variant="ghost" :disabled="busy" @click="load">放弃修改</AppButton>
+      </div>
+    </AppCard>
+  </div>
 </template>
 
 <style scoped>
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+.page-title {
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.page-sub {
+  margin-top: 5px;
+  max-width: 70ch;
+  font-size: 13px;
+  color: var(--muted);
+}
+.page-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.dirty-pill {
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .group {
+  padding-bottom: 16px;
   margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.group:last-of-type {
+  border-bottom: 0;
 }
 .group__title {
-  font-size: 13px;
-  font-weight: 600;
-  margin: 0 0 8px;
-  opacity: 0.7;
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 .form {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 10px 14px;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px 16px;
 }
 .ops {
   display: flex;
   gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
 }
-.dirty {
-  color: #b45309;
-  font-weight: 600;
+@media (max-width: 700px) {
+  .page-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
 </style>
