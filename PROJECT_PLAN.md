@@ -1,7 +1,7 @@
 # RK3576 K7 人脸识别门禁系统 — 项目方案与执行手册
 
 > 更新:2026-11-18(文档权威层落地后口径勘误)。本文档=**方案与里程碑总览,不再是唯一事实来源**——事实权威源分工见 `.agents/skills/door-guard-dev/references/AUTHORITY.md` 路由表(接口/配置键=代码;业务语义=references/spec-*.md;操作流程=docs/DEV_HANDBOOK;历史决策=DEVLOG+git log)。
-> 每次会话开工先恢复时间线(本地层 `docs/DEVLOG.md` tail;公开仓无此文件),再读本文档恢复方案上下文;完成阶段后更新"进度快照"。
+> 每次会话开工先恢复时间线(本地层 `docs/DEVLOG.md` 顶部 `head -n 30`;公开仓无此文件),再读本文档恢复方案上下文;完成阶段后更新"进度快照"。
 
 ---
 ## 一、项目快照(每次开工先看这里)
@@ -17,10 +17,11 @@
 | 数据 | **空库 0 用户 + web 默认 admin**(12-11 v4 重刷后,用户拍板「配置我到时候再做」;模组 3 条旧指纹已按 0/N 口径去孤儿清空) |
 | OTA | 公网雨云主用+内网备用双通道(权威=DEV_HANDBOOK §7.4/§7.5);TLS 待办 |
 | 测试 | ctest 静态注册 56(以 AUTHORITY 注册表行与 `ctest -N` 实跑为准) |
+| 开发门禁 | **2026-12-15**：WSL `dg-verify` 一键门禁（ctest 56 + doc-budget + doc-authority verify；`--full` 加 build/web）；目录/预算/记忆整理完成（外层地图见 `Desktop\doorguard\README.md`；技能细则见 `references/workflow-guide.md`） |
 | 硬件 | IMX415 相机(driver bound)/AS608 桌面指纹模组/继电器 GPIO0_A0;IC 读卡已放弃(11-18 拍板) |
 | 编译 | door-guard 应用=WSL `~/dg-toolchain`(dg-build);固件/内核/Qt=homeserver `/mnt/build/src/k7-official-sdk`(k7-custom 分支,权威=k7-kernel-dev 技能) |
 
-**当前待办/风险**:①用户侧业务配置自理(账号/口令/质量阈值板上标定);②net_cfg 静态 IP 应用路径 v4 未验;③提示音 ALSA×pulseaudio 共存待走查;④TLS OTA;⑤RetinaFace 物体闪框未结案;⑥毕设材料线(11-18 已交付 thesis-pack);⑦UI 重绘板端目视验收 + `web_test.sh` 字节一致待跑。
+**当前待办/风险**:①用户侧业务配置自理(账号/口令/质量阈值板上标定);②net_cfg 静态 IP 应用路径 v4 未验;③提示音 ALSA×pulseaudio 共存待走查;④TLS OTA;⑤RetinaFace 物体闪框未结案;⑥毕设材料线(11-18 已交付 thesis-pack);⑦UI 重绘板端目视验收 + `web_test.sh` 字节一致待跑；⑧工作流/目录优化改动待 git 提交（dg-verify / workflow-guide / 文档/脚本改动，见 `git status`）。
 
 ## 二、产品定义
 

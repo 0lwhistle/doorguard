@@ -1,7 +1,7 @@
 # K7 门禁项目 — 软件开发手册
 
 > 面向:在本项目上做开发的任何人(WSL 侧 / VM 侧)。
-> 上次更新:2026-11-14(restart 修复注记、sdk-patches 清单按目录实况校订;原文 2026-09-17)。
+> 上次更新:2026-12-15(工作目录/门禁脚本;原文 2026-09-17)。
 > 配套文档:`PROJECT_PLAN.md`(方案与里程碑)、`sdk-guide/README.md`(SDK 资源)、`docs/tech/FLASHING.md`(烧录)、`docs/tech/TOOLCHAIN.md`(WSL 交叉编译)、`docs/DEVLOG.md`(开发日志)。
 
 ---

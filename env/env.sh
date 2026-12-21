@@ -3,7 +3,7 @@
 #
 #   source <仓库>/env/env.sh     # 仓库内外均可,自动定位仓库根
 #
-# 可用脚本: dg-build dg-build-pc dg-test dg-deploy dg-font dg-frontend
+# 可用脚本: dg-build dg-build-pc dg-test dg-verify dg-deploy dg-font dg-frontend
 #            dg-ota-pack dg-ota-upload dg-ota-publish dg-tc-install dg-serial
 # 可选环境变量(可写进 ~/.bashrc):
 #   DG_TC_ROOT     交叉工具链根目录   (默认 ~/dg-toolchain)
@@ -47,7 +47,7 @@ fi
 
 echo "door-guard env 就绪"
 echo "  DOORGUARD_ROOT = $DOORGUARD_ROOT"
-echo "  脚本           = dg-build dg-build-pc dg-test dg-deploy dg-font dg-frontend dg-ota-pack dg-ota-upload dg-ota-publish dg-tc-install dg-serial(用法: env/README.md,本地层不在公开仓)"
+echo "  脚本           = dg-build dg-build-pc dg-test dg-verify dg-deploy dg-font dg-frontend dg-ota-pack dg-ota-upload dg-ota-publish dg-tc-install dg-serial(用法: env/README.md,本地层不在公开仓)"
 # ---- MQTT OTA 发布目标(2026-11-21 公网主用=雨云;内网回退步骤见 DEV_HANDBOOK §7.4)----
 # 雨云:ssh 别名 rainyun-ota(~/.ssh/config,系统 mosquitto 1883 + nginx 分发 8089);
 # 口令只在服务器 /opt/mosquitto/config/dg.pass(600),不落开发机

@@ -70,6 +70,7 @@ source env/env.sh
 dg-build          # ARM 交叉编译(产物 $DG_BUILD_DIR/door-guard)
 dg-build-pc       # PC 模拟器(SDL2,720×1280)
 dg-test           # 全量测试(ctest,56 项)
+dg-verify         # 一键门禁(单测+doc-budget+doc-authority verify; --full 加 build/web)
 dg-deploy -all <板IP>   # 语言包 + S60 + 程序,OTA A/B 切槽
 ```
 

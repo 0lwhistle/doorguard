@@ -29,7 +29,15 @@ function loadConfig() {
 }
 
 const cfg = loadConfig();
-const abs = (p) => (isAbsolute(p) ? p : join(ROOT, p));
+const abs = (p) => {
+  if (isAbsolute(p)) return p;
+  // Windows 盘符绝对路径在 WSL/Linux 下转 /mnt/<drive>/...（2026-12-15：修复 WSL 跑 dg-verify 时记忆文件预算被静默跳过）
+  if (/^[A-Za-z]:[\\/]/.test(p)) {
+    if (process.platform === 'win32') return p;
+    return `/mnt/${p[0].toLowerCase()}/${p.slice(3).replace(/\\/g, '/')}`;
+  }
+  return join(ROOT, p);
+};
 
 function liveMdFiles() {
   const out = [];

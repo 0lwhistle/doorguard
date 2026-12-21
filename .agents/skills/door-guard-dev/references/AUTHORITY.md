@@ -84,26 +84,11 @@
 - door-guard/services/web/web_server.c:civetweb "状态行被吞"
 - door-guard/modules/display/README.md:DG_USE_LVGL9` 开关与
 
-## 更新日志（L2/L3 记账，append-only）
-
-- 2026-12-11 L2 网络配置页崩溃修复(用户实报 rc=139):`page_net_set.c` row_create 对 `val_out=NULL`(WiFi 设置入口行)无条件解引用 → 判空,纯入口行不建值标签(避免默认 "Text");`POST /api/network` 应用执行由运行时 `pthread_create` 改为启动期常驻 worker(运行时零线程创建硬约束,契约 202/400/500 不变);模拟器 Xvfb 自动导航+POST 202 烟测与板上应用实测
-
-- 2026-12-11 L2 OTA A/B 装槽安全洞:`ota_swap` 旧逻辑在缺 `.sha256` 时仍安装,scp 中断的截断包可覆盖非活动槽(本次 A/B 双槽均中招,主循环卡死);改为**缺 sha256 即丢弃**(bin→sha256→ver 三步齐全才消费),哑包实测丢弃+槽位不动;DEV_HANDBOOK §7.4 增「暂存清单铁律」。手工推板/OTA 发版验收以本节为准
-
-- 2026-12-11 L2 WiFi 配网管理特性收尾:新事件 `EV_WIFI_SCAN_DONE`(NET 0x000D,只通知 ok/count)+ UI_EVT_WIFI_SCAN + WS `wifi_scan` 轻通知;web 4 端点 `GET /api/wifi`、`POST /api/wifi/scan|join`、`DELETE /api/wifi/networks?ssid=`;新模块 `services/wifi`(常驻 worker+队列,运行时零线程创建);凭据存储 `/userdata/doorguard/wifi_networks.json`(600/上限 8,唯一事实源,supplicant conf 仅兜底);设备端 page_wifi(注册表 UI 17、ctest 56 已同步)。验收修复 3 处:push_store 持锁自锁死(web 被看门狗判死)、select_network 不回退(join 坏 AP 永久断网)、删除不存在 ssid 由 202 改回契约 404(入队前同步预检);另修 test_mqtt 断网 offline 断言缺 br_pump 的假红。spec-network 增 §6 并修正「WiFi 暂不可用」前提/WS 六类;DEV_HANDBOOK 技术栈 WiFi 行+§8 驱动行销账+§7.2 存储两行
-
-- 2026-11-18 L3 工作流重构+二轮审计收口：P-A 三代理审计抓出 11-14 漏网漂移并全部销账（sdk-guide 横幅、DEV_HANDBOOK 技术栈行/流转勘误+§7 新增剧本路由与 doc-authority 纪律、architecture liveness/EV_ENROLL_DONE、PROJECT_PLAN auth_provider/chrony/指纹 IC 实况/SSOT 让位 AUTHORITY、spec-auth device_config、spec-ui §4 目录树、net README、README 死指针）；灭绝词 retire liveness(裸词)+EV_ENROLL_DONE；历史区白名单补 5 项；路由表新增「本地层指针」行。
-- 2026-11-14 L3 全仓审计收口：文档漂移 45 条修复（df6b1be）、PROJECT_PLAN+DEV_HANDBOOK 脱敏入库（6447c32）、AUTHORITY.md 建立、灭绝词汇表录入 11 词。
-- 2026-11-14 L2 文档权威层落地:AUTHORITY.md 建立(11 灭绝词/6 注册表行/5 行级豁免);首轮 verify 抓出并修复 9 处 .96 缺省 IP 残留+PROJECT_PLAN liveness 残留销账
-- 2026-11-21 L3 审查战役修复包 5 commits(14262a6..6ace9f0/主克隆 0eb09ef..258f156):PBKDF2 迭代 10000→100000(spec-database §3 同步)+web_port 域 [1024,65535]→[1,65535]+device_config 新键 had_admin/fp_mismatch(spec-network 同步)+i18n 新键 2 条+events.h auth_flags 语义增强;scan 现行声明 0,verify exit=0
-- 2026-12-11 L2 v4 wifi 固件上板销账:DOORGUARD_IP 缺省 .95→.50(env.sh/restore-app.sh/两 README/freeze_probe/AUTHORITY 注册表行 6 处)+doorguard.local 口径改「DNS 已过期,以 IP 直连为准」(DEV_HANDBOOK §4/§7.2+两 README)+S60 net_govern v4 兼容(pidof udhcpc 判代,commit 335f721)+DEV_HANDBOOK §3 重写(现役 v4-wifi/B4 降留档:网络栈/依赖面缺口 librockiva+libjpeg.so.8//userdata 非独立分区/串口 COM10/os-release 版本串疑点);verify exit=0
-- 2026-12-12 L2 网络配置目标网卡族显式化:新配置键 `network.net_if`("auto" 缺省/"eth"/"wifi";default.json/cfg.h/cfg.c META+默认+copy 同步)+EV_NET_CFG_SET 载荷与 bridge_net_cfg_set 现签名加 net_if+POST /api/network 增 net_if 字段(非法值 400)/GET 快照增 net_if+设备端 net_set 页第五行「网卡选择」(i18n 4 键)+前端 NetworkCard 接口选择组;选口=pick_ifname 族过滤(net_cfg_if_matches,"wifi" 仅 wlan0)→三级 rank;verify exit=0
-- 2026-12-11 L1 K7 RTSP 推流链路验收事实入册:DEV_HANDBOOK §3 v4 小节新增 GStreamer/RTSP 现状行(12-11 板上实测口径+固化 commit 519140633/ffeabf425);B4 留档区 :67 为历史记录不销账
-
-- 2026-12-12 L2 网络族往返/UI 归位/i18n 清理:`net_cfg_exclusive_plan` 纯函数(wifi 分支补 `enable_network all`+`reconnect`,修复有线→无线不自动连接;eth 分支不变)+ 扫描等待 `wpa_state` 离开 SCANNING + WiFi 设置入口迁入 net_set 并按族显隐/设备管理移除 + `dg_popup_detail` 承载长说明 + i18n 去省略号/括号(源键 276=zh 276=en 276);测试增 test_net_info N8/test_wifi W4,ctest 56/56,verify exit=0
+## 更新日志（L2/L3 记账，append-only；更早条目在 docs/archive/AUTHORITY-log-archive.md）
 
 - 2026-12-12 独立验收复验修复(L2):`dg_popup_detail` 补取消按钮、web auto 族加载 WiFi 数据、`status_is_scanning` 行首锚定、mqtt `topic_full` 有界拼接清零干净构建告警、test_vision_mode 心跳时序 flake 修复;证据=干净构建 WARNING_COUNT=0,ctest 56/56 连跑 3 次,test_vision_mode --repeat until-fail:20 全过
-
 - 2026-12-12 独立验收闭环(第三轮 PASS):`test_widgets` 详情弹窗改独立作用域,修复干净测试构建编译失败(ops/mask/card 重复定义);测试构建告警清零(llabs/memmem 声明、未用函数、沙箱命令缓冲)。证据=全新目录测试构建 WARNING=0 + ctest 56/56×3 + vision x20 + 应用 dg-build -c WARNING=0,HEAD 47416a4 两端同步;板子 192.168.2.50 离线,真机项待补
 - 2026-12-12 L2 UI 重绘(Precision Blue)落地:spec-ui §1 色值换 0x2563EB/0xEFF4FF+新增 border/text-sub/surface/chev/icon-bg+§1.1 版面 v2+Latin 字集说明;ui/README 增 dg_row/icon_font;theme.h/dg_btn/dg_row/page_device/users/menu/home + Lucide 字体生成物入库;ctest 56/56、vitest 59/59、dg-build/dg-build-pc 通过;板上 B 槽 v1.0.1-152-g4a5c1a6-dirty/md5 41a81591、web :80 200;verify exit=0
 - 2026-12-12 L2 第三批 UI 契约同步:spec-ui 13 页几何/42 图标/键盘与编辑导航外观;语言表 278 键(+5-3,en 指纹管理=Fingerprints);dg_list 首列 204→250;记录页列表高 1058;doc verify exit=0
+- 2026-12-15 L1 工作流/目录优化:新增 dg-verify 一键门禁(env/bin;dg-test+doc-budget+doc-authority verify,可选 --full);外层/仓内旧构建与旧走查归档 archive/;SKILL.md 拆 references/workflow-guide.md(≤8KB);DEVLOG/AUTHORITY 旧条目归档(预算达标);getshot 默认 IP .50+输出仓库 tmp_walk;env/README/README/PROJECT_PLAN 口径对齐;doc-authority.sh section CR 兼容
+- 2026-12-15 L1 文档/记忆同步:RESUME_PROJECT 标明 STAR 底稿非开工断点;PROJECT_PLAN 增开发门禁行+待提交待办;DEVLOG 记录 Gatekeeper PASS+记忆/文档同步;新增 workflow-skillctl-v2-dg-verify 记忆;doc-budget.mjs 修 WSL 绝对路径解析
