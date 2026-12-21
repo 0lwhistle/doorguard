@@ -86,9 +86,8 @@
 
 ## 更新日志（L2/L3 记账，append-only；更早条目在 docs/archive/AUTHORITY-log-archive.md）
 
-- 2026-12-12 独立验收复验修复(L2):`dg_popup_detail` 补取消按钮、web auto 族加载 WiFi 数据、`status_is_scanning` 行首锚定、mqtt `topic_full` 有界拼接清零干净构建告警、test_vision_mode 心跳时序 flake 修复;证据=干净构建 WARNING_COUNT=0,ctest 56/56 连跑 3 次,test_vision_mode --repeat until-fail:20 全过
-- 2026-12-12 独立验收闭环(第三轮 PASS):`test_widgets` 详情弹窗改独立作用域,修复干净测试构建编译失败(ops/mask/card 重复定义);测试构建告警清零(llabs/memmem 声明、未用函数、沙箱命令缓冲)。证据=全新目录测试构建 WARNING=0 + ctest 56/56×3 + vision x20 + 应用 dg-build -c WARNING=0,HEAD 47416a4 两端同步;板子 192.168.2.50 离线,真机项待补
 - 2026-12-12 L2 UI 重绘(Precision Blue)落地:spec-ui §1 色值换 0x2563EB/0xEFF4FF+新增 border/text-sub/surface/chev/icon-bg+§1.1 版面 v2+Latin 字集说明;ui/README 增 dg_row/icon_font;theme.h/dg_btn/dg_row/page_device/users/menu/home + Lucide 字体生成物入库;ctest 56/56、vitest 59/59、dg-build/dg-build-pc 通过;板上 B 槽 v1.0.1-152-g4a5c1a6-dirty/md5 41a81591、web :80 200;verify exit=0
 - 2026-12-12 L2 第三批 UI 契约同步:spec-ui 13 页几何/42 图标/键盘与编辑导航外观;语言表 278 键(+5-3,en 指纹管理=Fingerprints);dg_list 首列 204→250;记录页列表高 1058;doc verify exit=0
 - 2026-12-15 L1 工作流/目录优化:新增 dg-verify 一键门禁(env/bin;dg-test+doc-budget+doc-authority verify,可选 --full);外层/仓内旧构建与旧走查归档 archive/;SKILL.md 拆 references/workflow-guide.md(≤8KB);DEVLOG/AUTHORITY 旧条目归档(预算达标);getshot 默认 IP .50+输出仓库 tmp_walk;env/README/README/PROJECT_PLAN 口径对齐;doc-authority.sh section CR 兼容
 - 2026-12-15 L1 文档/记忆同步:RESUME_PROJECT 标明 STAR 底稿非开工断点;PROJECT_PLAN 增开发门禁行+待提交待办;DEVLOG 记录 Gatekeeper PASS+记忆/文档同步;新增 workflow-skillctl-v2-dg-verify 记忆;doc-budget.mjs 修 WSL 绝对路径解析
+- 2026-12-21 L1 UI 重绘线收口+工作流入库:板端目视验收用户 PASS(13 页 Precision Blue,中英);板端 app.js/app.css 与仓库内嵌产物 cmp 逐字节一致(177758B/41898B,web 200);运行真身 pid873 exe=/root/dg_app.A md5 33d743c59a72f0d87155b447b0788a71=12-12 部署记录三方对齐;工作流改动 bc615b9 推 GitHub master;PROJECT_PLAN 待办⑦⑧销账

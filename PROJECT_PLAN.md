@@ -8,12 +8,12 @@
 
 > 2026-12-11 瘦身:本节原为 14.4KB 历史叙事(⑤a-⑤h/⑦⑧⑨),整体移 [docs/PROJECT_PLAN-history.md](PROJECT_PLAN-history.md);现值以 AUTHORITY 路由表指向的权威源与 DEVLOG 各条为准,本节只留现状。
 
-| 项 | 现状(2026-12-12 复核) |
+| 项 | 现状(2026-12-21 复核) |
 |---|---|
 | 固件 | 自建 buildroot **v4-wifi**(Seekwave SKW6621S;细节权威=DEV_HANDBOOK §3;固件构建线=k7-kernel-dev 技能,homeserver SDK k7-custom 分支) |
 | 网络 | wlan0 静态 **192.168.2.50**(dhcpcd 主模式栈;S60 net_govern 已判代兼容 commit 335f721);doorguard.local 已失效;web 端口 **80** |
-| 应用 | door-guard **v1.0.1-152-g4a5c1a6-dirty**(md5 41a81591)运行于槽 B;四模型 rknn 视觉链就绪;预览 28-30fps |
-| UI | **Precision Blue 重绘**(2026-12-12):Web 8 页 + 设备主页/菜单/设备管理/用户列表;设备 10 行×96、用户 6 条/页、Lucide 图标字体;板端目视验收进行中 |
+| 应用 | door-guard **v1.0.1-152-g4a5c1a6-dirty**(md5 33d743c5)运行于槽 A(12-21 复核 /proc/pid/exe+md5 三方对齐);四模型 rknn 视觉链就绪;预览 28-30fps |
+| UI | **Precision Blue 重绘**(2026-12-12 落地):Web 8 页 + 设备 13 页;设备 10 行×96、用户 6 条/页、Lucide 图标字体;**板端目视验收 PASS(2026-12-21,用户实测)** |
 | 数据 | **空库 0 用户 + web 默认 admin**(12-11 v4 重刷后,用户拍板「配置我到时候再做」;模组 3 条旧指纹已按 0/N 口径去孤儿清空) |
 | OTA | 公网雨云主用+内网备用双通道(权威=DEV_HANDBOOK §7.4/§7.5);TLS 待办 |
 | 测试 | ctest 静态注册 56(以 AUTHORITY 注册表行与 `ctest -N` 实跑为准) |
@@ -21,7 +21,7 @@
 | 硬件 | IMX415 相机(driver bound)/AS608 桌面指纹模组/继电器 GPIO0_A0;IC 读卡已放弃(11-18 拍板) |
 | 编译 | door-guard 应用=WSL `~/dg-toolchain`(dg-build);固件/内核/Qt=homeserver `/mnt/build/src/k7-official-sdk`(k7-custom 分支,权威=k7-kernel-dev 技能) |
 
-**当前待办/风险**:①用户侧业务配置自理(账号/口令/质量阈值板上标定);②net_cfg 静态 IP 应用路径 v4 未验;③提示音 ALSA×pulseaudio 共存待走查;④TLS OTA;⑤RetinaFace 物体闪框未结案;⑥毕设材料线(11-18 已交付 thesis-pack);⑦UI 重绘板端目视验收 + `web_test.sh` 字节一致待跑；⑧工作流/目录优化改动待 git 提交（dg-verify / workflow-guide / 文档/脚本改动，见 `git status`）。
+**当前待办/风险**:①用户侧业务配置自理(账号/口令/质量阈值板上标定);②net_cfg 静态 IP 应用路径 v4 未验;③提示音 ALSA×pulseaudio 共存待走查;④TLS OTA;⑤RetinaFace 物体闪框未结案;⑥毕设材料线(11-18 已交付 thesis-pack)。(⑦UI 重绘板端验收与⑧工作流入库已于 2026-12-21 收口销账)
 
 ## 二、产品定义
 
